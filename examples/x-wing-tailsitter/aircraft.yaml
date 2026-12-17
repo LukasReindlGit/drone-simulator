@@ -1,0 +1,52 @@
+# Example aircraft: a 52 cm X-wing tailsitter with four 5" propellers on 4S. The skeleton follows the
+# hand-written model of the closed-loop hover test (packages/host/src/xwing-tailsitter.ts). Battery
+# and propulsion are snapshots from packages/catalog/data. The flight controller's mass and every
+# free mount position are illustrative placeholders, not measurements.
+format: drone-sim/aircraft
+version: 1
+name: x-wing-tailsitter
+skeleton:
+  template: x-wing-tailsitter
+  params:
+    span_m: 0.52
+    root_chord_m: 0.12
+    tip_chord_m: 0.08
+    x_angle_deg: 90
+    motor_radius_m: 0.16
+    motor_setback_m: 0.03
+    wing_setback_m: 0.08
+parts:
+  battery:
+    catalog: tattu-4s-1550-45c
+    kind: battery
+    mass_kg: 0.178
+    size_m: [0.072, 0.036, 0.033]
+    capacity_ah: 1.55
+    cells: 4
+    nominal_voltage_v: 14.8
+    discharge_c: 45
+  motor:
+    catalog: xteam-xto2306-2450kv-5045x3
+    kind: propulsion
+    mass_kg: 0.033
+    kv_rpm_per_v: 2450
+    prop_diameter_m: 0.127
+    test:
+      cells: 4
+      points:
+        - [0.3, 0.4903, 1.4]
+        - [0.5, 0.9807, 3.14]
+        - [0.85, 2.7851, 12.15]
+        - [1, 13.4547, 43.54]
+  flight_controller: # placeholder, no product
+    kind: component
+    mass_kg: 0.02
+mounts:
+  - { id: bat, part: battery, position_m: [-0.1, 0, 0], rotation_deg: [0, 0, 0] }
+  - { id: fc, part: flight_controller, position_m: [-0.15, 0, 0] }
+  - { id: m1, part: motor, slot: motor_1 }
+  - { id: m2, part: motor, slot: motor_2 }
+  - { id: m3, part: motor, slot: motor_3 }
+  - { id: m4, part: motor, slot: motor_4 }
+firmware:
+  profile: ardupilot-copter-tailsitter

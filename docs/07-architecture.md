@@ -275,6 +275,14 @@ extensions: {}                   # free-form, kept on round trip, for experiment
 
 **Versioning.** `version` is one integer. Every change gets a pure migration function `vN → vN+1`, plus a fixture file from the old version in the tests. Loading runs the chain of migrations; saving always writes the newest version. A host that sees a version newer than it knows refuses to load the file instead of guessing. Additive, optional fields don't require a bump.
 
+As built in [#7](https://github.com/LukasReindlGit/drone-simulator/issues/7):
+
+- `packages/aircraft` parses, migrates, validates and serializes the text of `aircraft.yaml`; `packages/catalog` owns the part schemas (which `aircraft` imports) and the parts data in `packages/catalog/data/`. Neither does file I/O: `packages/host/src/aircraft-store.ts` reads the files.
+- Templates are code in `design`, so `design` also owns their parameter schemas. `loadAircraft(text)` in `design` is the complete load: file schema, then template parameters and the slots that mounts refer to.
+- The loaded `Aircraft` keeps the file's keys and unit suffixes, so that saving is exact (no degree → radian → degree rounding). Conversion to SI and radians happens where the values are used: template expansion now, the `SimModel` compiler in [#8](https://github.com/LukasReindlGit/drone-simulator/issues/8).
+- Every part snapshot has a `kind` (`battery`, `propulsion`, `component`). A `propulsion` part is a motor together with its propeller, because a thrust test belongs to that combination; it stores the published test points `[throttle, thrust N, current A]`. The YAML example above is the original sketch; `examples/x-wing-tailsitter/aircraft.yaml` is a real v1 file.
+- No JSON Schema is emitted yet.
+
 **Why template parameters, not expanded geometry?** "Longer wings" stays one number, and the design remains editable. A new airframe type is a new template, see section 10. Free-form skeletons, if ever needed, become a template whose parameters *are* an explicit list of surfaces and slots.
 
 ## 7. Blender sync

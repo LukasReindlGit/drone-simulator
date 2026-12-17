@@ -3,6 +3,8 @@
   "compilerOptions": { "rootDir": "src", "outDir": "dist", "types": ["node"] },
   "include": ["src"],
   "references": [
+    { "path": "../aircraft" },
+    { "path": "../catalog" },
     { "path": "../design" },
     { "path": "../firmware-ardupilot" },
     { "path": "../physics" },

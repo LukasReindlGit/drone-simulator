@@ -1,2 +1,8 @@
 # AI-github-setup batch logs
 .batch/
+
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+.cache/

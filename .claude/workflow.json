@@ -12,7 +12,12 @@
   "allow_push": false,
   "check_command": "scripts/check.sh",
   "project_description": "Browser-based flight simulator for 3D-printable drones and RC planes, flown by ArduPilot SITL with per-model baked aerodynamics and mass properties",
-  "format": {},
+  "format": {
+    ".ts": "scripts/format.sh {file}",
+    ".tsx": "scripts/format.sh {file}",
+    ".js": "scripts/format.sh {file}",
+    ".json": "scripts/format.sh {file}"
+  },
   "triage": {
     "opus_labels": [
       "security"

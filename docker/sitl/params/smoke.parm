@@ -1,0 +1,4 @@
+# Default parameters for the SITL smoke test (scripts/sitl-smoke.sh).
+# Deliberately minimal: the test only checks the JSON link, not flight.
+# QuadPlane on, as every aircraft in this project uses it (docs/07-architecture.md, section 12).
+Q_ENABLE 1

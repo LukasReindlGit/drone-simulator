@@ -12,7 +12,20 @@ Read `docs/07-architecture.md` (modules, contracts, stack) and `docs/08-aerodyna
    in the same change and say so on the issue.
 3. SI units, NED/FRD inside the simulation. Always quaternions towards ArduPilot, never Euler.
 4. Never claim something was verified against SITL, Blender or a solver unless it really ran.
-5. If an issue's "Depends on" issues are not merged into `ai/develop`, finish as blocked.
+5. Every force in the simulation comes from a named equation with a source cited in the code. No
+   made-up tuning factors (a necessary approximation is named and documented as one). Each equation
+   gets a unit test against a hand calculation.
+6. If an issue's "Depends on" issues are not merged into `ai/develop`, finish as blocked.
+
+## This machine
+
+- No Node or pnpm on the host: run them in Docker (pinned `node` image). `scripts/check.sh` must work
+  with only Docker installed. Do not install system packages.
+- Shared server with other running apps, 4 cores, about 4 GB free RAM. Compile with at most 2 jobs.
+  Never stop, restart or prune containers, images or volumes that this project did not create.
+  Prefix your own containers with `drone-sim-` and publish ports on `127.0.0.1` only.
+- GitHub Actions cannot run until the human pushes: "green in CI" criteria are verified locally with
+  the same commands, and the issue comment says that CI itself has not run yet.
 
 <!-- AI-github-setup:start (managed by bootstrap.py; edit outside the markers) -->
 ## Working on issues (AI-github-setup)

@@ -500,6 +500,14 @@ def limit_wait_seconds(text):
 
 
 def write_row(n, model, status, minutes, res, note):
+    cost = res.get("total_cost_usd")
+    sh(
+        "gh", "issue", "comment", str(n), "--body",
+        f"Batch run: **{status}** · {minutes:.1f} min · "
+        f"{f'${cost:.2f}' if cost is not None else 'cost n/a'} · {model} · "
+        f"{res.get('num_turns', 'n/a')} turns",
+        check=False,
+    )  # fmt: skip
     new = not RUNS_LOG.exists()
     with RUNS_LOG.open("a") as f:
         if new:

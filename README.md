@@ -2,7 +2,7 @@
 
 Design small drones, RC planes and hybrids, fly them virtually with a real open-source flight controller, and only then 3D print them.
 
-**Status:** concept phase. Documentation only, no code yet.
+**Status:** early development. The monorepo is scaffolded; there is no simulator functionality yet.
 
 ## The idea in one minute
 
@@ -12,6 +12,17 @@ Design small drones, RC planes and hybrids, fly them virtually with a real open-
 4. Export skin, skeleton and mounting positions for printing.
 
 The first aircraft is an **X-wing tailsitter**: four props, takes off like a quadcopter, tips over and cruises on its wings (similar in shape to the Helsing HX-2).
+
+## Development
+
+Only Docker is required: Node.js and pnpm run in a pinned container. Packages live in `packages/`.
+
+```bash
+scripts/check.sh                    # install, lint, typecheck, all tests (what CI runs)
+scripts/check.sh packages/physics   # the same, but only the tests matching a selector
+scripts/node.sh pnpm format         # format all files with Biome
+scripts/node.sh pnpm <command>      # any other pnpm command
+```
 
 ## Documentation
 

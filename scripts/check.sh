@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Local mirror of CI: run this before every merge. Exit non-zero on any failure.
-# Accepts optional test selectors in "$@". Keep it in sync with CI.
+# What CI runs: run this before every merge. Exit non-zero on any failure.
+# Needs only Docker (see scripts/node.sh). Accepts optional test selectors, passed to Vitest:
+#   scripts/check.sh                     # everything
+#   scripts/check.sh packages/physics    # lint + typecheck, and only the matching tests
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-if [ ! -f package.json ]; then
-  echo 'No code yet (concept phase): nothing to check. The scaffold issue replaces this.'
-  exit 0
-fi
-pnpm install --frozen-lockfile
-pnpm lint
-pnpm typecheck
-pnpm test "$@"
+exec scripts/node.sh sh -c '
+  set -e
+  pnpm install --frozen-lockfile
+  pnpm lint
+  pnpm typecheck
+  pnpm test "$@"
+' sh "$@"

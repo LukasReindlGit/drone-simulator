@@ -1,0 +1,60 @@
+{
+  "source": "ArduPlane Plane-4.7.3 SITL (docker/sitl), params docker/sitl/params/smoke.parm, recorded by packages/firmware-ardupilot/scripts/record-servo-packets.mjs",
+  "packets": [
+    {
+      "note": "first packet after SITL start",
+      "frameCount": 0,
+      "hex": "1a48b004000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "note": "re-send of the first packet, no reply in between",
+      "frameCount": 0,
+      "hex": "1a48b004000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "note": "lockstep frame 1",
+      "frameCount": 1,
+      "hex": "1a48b004010000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "note": "lockstep frame 2",
+      "frameCount": 2,
+      "hex": "1a48b004020000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "note": "lockstep frame 3",
+      "frameCount": 3,
+      "hex": "1a48b004030000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "note": "lockstep frame 4",
+      "frameCount": 4,
+      "hex": "1a48b004040000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "note": "lockstep frame 35996",
+      "frameCount": 35996,
+      "hex": "1a48b0049c8c0000dc05dc054c04dc05e803e803e803e80300000000000000000000000000000000"
+    },
+    {
+      "note": "lockstep frame 35997",
+      "frameCount": 35997,
+      "hex": "1a48b0049d8c0000dc05dc054c04dc05e803e803e803e80300000000000000000000000000000000"
+    },
+    {
+      "note": "lockstep frame 35998",
+      "frameCount": 35998,
+      "hex": "1a48b0049e8c0000dc05dc054c04dc05e803e803e803e80300000000000000000000000000000000"
+    },
+    {
+      "note": "lockstep frame 35999",
+      "frameCount": 35999,
+      "hex": "1a48b0049f8c0000dc05dc054c04dc05e803e803e803e80300000000000000000000000000000000"
+    },
+    {
+      "note": "lockstep frame 36000",
+      "frameCount": 36000,
+      "hex": "1a48b004a08c0000dc05dc054c04dc05e803e803e803e80300000000000000000000000000000000"
+    }
+  ]
+}

@@ -84,7 +84,9 @@ This partly answers [open question 4](06-open-questions.md): the host plus SITL 
 | `bake` | host (solvers in Docker) | background jobs: skin + print settings → structure mass properties; geometry → aero coefficient tables. See [08](08-aerodynamics-and-mass.md) | firmware, flight loop |
 | `blender-addon` | Blender | load reference, export skin | the aircraft schema (it only sees glTF and a small manifest) |
 
-Dependencies point one way: `aircraft` ← `design` ← `physics` / `firmware` ← `session` ← `gateway`. `catalog` and `protocol` are leaves. Physics, sensors and design do no I/O. That one rule makes most of the testing in section 9 possible.
+Dependencies point one way: `aircraft` ← `design` ← `physics` ← `sensors` ← `firmware` ← `session` ← `gateway`. `catalog` and `protocol` are leaves. Physics, sensors and design do no I/O. That one rule makes most of the testing in section 9 possible.
+
+`firmware` depends on `physics` and `sensors` for types only: `ActuatorCommands` (physics) is what a frame carries, `SensorFrame` (sensors) is what a reply is built from. Neither knows about firmware. ([#4](https://github.com/LukasReindlGit/drone-simulator/issues/4) made this explicit; before, the line read `physics / firmware` side by side.)
 
 ### The contracts that matter
 
@@ -124,6 +126,8 @@ interface FirmwareProfile {
 interface PilotSource { latest(simTime: number): PilotInput }  // gamepad over WebSocket, or a script
 ```
 
+As built in [#4](https://github.com/LukasReindlGit/drone-simulator/issues/4) (`packages/firmware-ardupilot/src/link.ts`): `nextFrame()` returns a `FirmwareFrame` (`frameCount`, `frameRateHz`, `dtS`, `missedFrames`, `actuators` already mapped through the profile's `OutputMap`, and `raw` PWM for the recorder only) or a `LinkEvent` (`reset`, `timeout`). `reply()` throws `NonFiniteValueError` instead of sending a non-finite value. `ArduPilotJsonLink` and `FakeFirmware` both implement it and both enforce one reply per frame. `SensorFrame` lives in the `sensors` package.
+
 Inside `physics`, forces come from a list of `ForceSource`s (gravity, rotor, aero, contact) built from the `SimModel`. That list is an internal detail, not a cross-module contract. Milestone 1 already has four kinds of force, so this is not speculative.
 
 ## 4. The flight loop
@@ -152,9 +156,10 @@ sequenceDiagram
 
 Rules for the link:
 
-- **Duplicate `frame_count`:** resend the previous reply and do not step. SITL re-sends when it gets no answer.
-- **`frame_count` goes back or restarts:** SITL was restarted. Reset the physics to the spawn state.
+- **Duplicate `frame_count`:** resend the previous reply and do not step. SITL re-sends when it gets no answer. A duplicate of a frame that has not been answered yet (the session is still stepping it) is dropped.
+- **`frame_count` goes back or restarts:** SITL was restarted. Reset the physics to the spawn state. The link also treats any packet from a different address or port as a restart, whatever its `frame_count`, drops queued frames of the old instance, and drops a reply to a frame that was being stepped when the restart arrived.
 - **Gap in `frame_count`:** log it and continue. The integration step comes from `frame_rate`, not from the gap.
+- **Timeout:** no new frame for 2 s gives a `timeout` event (section 8). SITL re-sends an unanswered packet after about 1.1 s, so one lost reply recovers well inside that window.
 - **Always send `quaternion`, never Euler `attitude`.** A hovering tailsitter sits at about 90° pitch, which is gimbal lock for Euler angles. When both are sent, ArduPilot uses the quaternion.
 - `imu.accel_body` is **specific force** as an accelerometer measures it. At rest it reads `[0, 0, -9.81]` in FRD, not zero.
 - Values are checked before sending (see section 8). SITL stops if a required field is missing, so a NaN must never reach it.
@@ -360,7 +365,7 @@ The rule that keeps this true: **firmware-specific concepts (PWM, channel number
 
 | Piece | Choice | Why |
 |---|---|---|
-| Language | TypeScript in a pnpm monorepo (`packages/aircraft`, `design`, `physics`, `firmware-ardupilot`, `protocol`, `host`, `web`) | The live CG in the browser and the physics must compute mass properties identically. One language makes that one implementation |
+| Language | TypeScript in a pnpm monorepo (`packages/aircraft`, `design`, `physics`, `sensors`, `firmware-ardupilot`, `protocol`, `host`, `web`) | The live CG in the browser and the physics must compute mass properties identically. One language makes that one implementation |
 | Host runtime | Node.js LTS (`dgram` for UDP, `ws` for WebSocket) | 400 steps/s of a 4-rotor rigid body is far within budget. Lockstep turns GC pauses into slowdown, not error |
 | Web | Vite + Three.js. A light UI framework (Svelte suggested; low stakes, pick what the owner likes) | Three.js loads glTF natively. Keeping the physics out of the render library keeps it testable |
 | Schema | zod, which also emits JSON Schema | one definition for browser, host and editor support |
@@ -417,6 +422,7 @@ Checked against ArduPilot's source and docs (master branch and the Plane tailsit
 - **Re-send interval: about 1.1 s**, not 10 s (source and smoke test). `recv_fdm` waits in 100 ms slices and re-sends the same servo packet once more than 1000 ms have passed; the smoke test measured 1101 ms. The readme's "10 s" is stale.
 - **`SIM_RATE_HZ` default: 1200** for the SITL board (source, `SITL.cpp`), and the smoke test saw `frame_rate` 1200 with only `Q_ENABLE 1` set. 400 Hz has to be set explicitly in the firmware profile's parameter file if that is the rate we want.
 - **Stepping** (smoke test): `frame_count` starts at 0 and goes up by exactly 1 per accepted reply; 400 lockstep steps with a minimal reply (`timestamp`, `imu.gyro`, `imu.accel_body`, `position`, `velocity`, `quaternion`) took well under a second in free-run. The first packets after start carry PWM 0 on every channel (outputs not initialised yet), so the firmware link must read 0 as "no output", not as a pulse width.
+- **Output start-up and lost replies** (`link-sitl.test.ts`, run by `scripts/sitl-smoke.sh`, [#4](https://github.com/LukasReindlGit/drone-simulator/issues/4)): with `smoke.parm`, PWM stays 0 on every channel until about frame 6080, i.e. about 5 s of simulated time. Then SERVO1, 2, 4 = 1500, SERVO3 = 1100, SERVO5..8 = 1000 µs (disarmed). When one reply is lost, SITL re-sends the frame after about 1.1 s, the link answers it with the previous reply, and SITL moves on to the next frame with no gap. Real packets for the unit tests are recorded with `packages/firmware-ardupilot/scripts/record-servo-packets.mjs`.
 
 **Not verified. Check in the first week of milestone 1:**
 

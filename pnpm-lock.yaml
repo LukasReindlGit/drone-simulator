@@ -38,12 +38,19 @@ importers:
 
   packages/host: {}
 
-  packages/physics: {}
+  packages/physics:
+    dependencies:
+      '@drone-sim/design':
+        specifier: workspace:*
+        version: link:../design
 
   packages/protocol: {}
 
   packages/sensors:
     dependencies:
+      '@drone-sim/design':
+        specifier: workspace:*
+        version: link:../design
       '@drone-sim/physics':
         specifier: workspace:*
         version: link:../physics

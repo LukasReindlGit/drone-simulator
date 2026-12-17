@@ -2,6 +2,8 @@
 // Contracts: docs/07-architecture.md sections 3 and 4.
 import type { Quat, Vec3 } from "@drone-sim/physics";
 
+export { toSensorFrame } from "./truth-to-sensors.js";
+
 /**
  * What the aircraft's sensors report for one simulation step. Every firmware link builds its
  * reply from this and nothing else. SI units; world frame NED, body frame FRD.

@@ -84,12 +84,14 @@ cmd_start() {
     -I0 > /dev/null
 
   # Wait until SITL has loaded the parameter file (it panics if it cannot).
-  local i
+  local i log
   for i in $(seq 1 100); do
     if ! docker container inspect "$name" > /dev/null 2>&1; then
       die "SITL container $name exited during start-up"
     fi
-    if docker logs "$name" 2>&1 | grep -q '^Loaded defaults from /params/defaults.parm'; then
+    # Capture first: grep -q on a pipe can SIGPIPE docker logs and fail under pipefail.
+    log="$(docker logs "$name" 2>&1 || true)"
+    if grep -q '^Loaded defaults from /params/defaults.parm' <<< "$log"; then
       echo "$name"
       return 0
     fi
@@ -104,7 +106,7 @@ cmd_stop_named() {
   if ! docker container inspect "$name" > /dev/null 2>&1; then
     return 0
   fi
-  docker stop --time 10 "$name" > /dev/null
+  docker stop -t 10 "$name" > /dev/null
   # --rm removes the container asynchronously; wait until it is really gone.
   local i
   for i in $(seq 1 100); do

@@ -170,8 +170,9 @@ describe.skipIf(process.env.SITL_SMOKE !== "1")("ArduPlane SITL, JSON backend", 
         await send(lastReply, current);
       }
 
+      // Each accepted reply advances SITL by exactly one frame.
       for (let i = 1; i < counts.length; i++) {
-        expect(counts[i] as number).toBeGreaterThan(counts[i - 1] as number);
+        expect(counts[i]).toBe((counts[i - 1] as number) + 1);
       }
       console.info(
         `SITL smoke: ${steps} steps, frame_count ${counts[0]}..${counts[steps]}, ` +

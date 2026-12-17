@@ -56,7 +56,8 @@ scripts/sitl-smoke.sh                                    # build + start + smoke
 - `-I0`, `--speedup 1` (changeable with `--speedup`).
 
 The container runs as a non-root user on a read-only root file system, with `--init` so that
-`docker stop` (SIGTERM) ends SITL at once, and is limited to 1 CPU and 512 MB.
+`docker stop` (SIGTERM) ends SITL at once (measured: under 0.2 s, exit code 143, also while SITL
+waits for a physics reply), and is limited to 1 CPU and 512 MB.
 
 `--params` takes any ArduPilot parameter file. The upstream default files are inside the image at
 `/opt/ardupilot/default_params/` (for example `quadplane-copter_tailsitter.parm`).

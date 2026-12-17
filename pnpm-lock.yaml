@@ -32,11 +32,30 @@ importers:
       '@drone-sim/physics':
         specifier: workspace:*
         version: link:../physics
+      '@drone-sim/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       '@drone-sim/sensors':
         specifier: workspace:*
         version: link:../sensors
 
-  packages/host: {}
+  packages/host:
+    dependencies:
+      '@drone-sim/design':
+        specifier: workspace:*
+        version: link:../design
+      '@drone-sim/firmware-ardupilot':
+        specifier: workspace:*
+        version: link:../firmware-ardupilot
+      '@drone-sim/physics':
+        specifier: workspace:*
+        version: link:../physics
+      '@drone-sim/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@drone-sim/sensors':
+        specifier: workspace:*
+        version: link:../sensors
 
   packages/physics:
     dependencies:

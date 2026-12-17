@@ -1,5 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "src", "outDir": "dist", "types": ["node"] },
-  "include": ["src"]
+  "include": ["src"],
+  "references": [
+    { "path": "../design" },
+    { "path": "../firmware-ardupilot" },
+    { "path": "../physics" },
+    { "path": "../protocol" },
+    { "path": "../sensors" }
+  ]
 }

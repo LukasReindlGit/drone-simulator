@@ -2,5 +2,5 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "src", "outDir": "dist", "types": ["node"] },
   "include": ["src"],
-  "references": [{ "path": "../physics" }, { "path": "../sensors" }]
+  "references": [{ "path": "../physics" }, { "path": "../protocol" }, { "path": "../sensors" }]
 }

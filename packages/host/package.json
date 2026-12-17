@@ -3,5 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./dist/index.js"
+  "exports": "./dist/index.js",
+  "dependencies": {
+    "@drone-sim/design": "workspace:*",
+    "@drone-sim/firmware-ardupilot": "workspace:*",
+    "@drone-sim/physics": "workspace:*",
+    "@drone-sim/protocol": "workspace:*",
+    "@drone-sim/sensors": "workspace:*"
+  }
 }

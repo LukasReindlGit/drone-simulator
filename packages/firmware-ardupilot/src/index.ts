@@ -8,6 +8,16 @@ export {
   DEFAULT_TIMEOUT_MS,
   type LinkStats,
 } from "./ardupilot-link.js";
+export {
+  bodyToCopterFrame,
+  COPTER_TAILSITTER,
+  checkQuadXTailsitter,
+  type FirmwareProfile,
+  MODE_SWITCH,
+  PLANE_MODE,
+  QUAD_X_MOTORS,
+  RC_CHANNEL,
+} from "./copter-tailsitter.js";
 export { FakeFirmware, type FakeFirmwareOptions, type FakeReply } from "./fake-firmware.js";
 export { encodeReply, MAX_RC_CHANNELS } from "./json-reply.js";
 export {
@@ -19,11 +29,22 @@ export {
   type RcChannels,
 } from "./link.js";
 export {
+  crcX25,
+  decodeHeartbeat,
+  decodeStatusText,
+  type FirmwareStatus,
+  type Heartbeat,
+  type MavlinkMessage,
+  MavlinkParser,
+  MavlinkStatusClient,
+} from "./mavlink-status.js";
+export {
   type OutputChannel,
   type OutputMap,
   pwmToActuators,
   validateOutputMap,
 } from "./outputs.js";
+export { formatParamFile, type ParamSet } from "./params.js";
 export {
   decodeServoPacket,
   FDM_PORT,

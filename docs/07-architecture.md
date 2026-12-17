@@ -444,7 +444,7 @@ Checked against ArduPilot's source and docs (master branch and the Plane tailsit
   - This was checked in flight, not with `MAV_CMD_DO_MOTOR_TEST`. A swapped motor or a reversed spin flips the sign of at least one axis, which the hover and the stick checks would show.
 - **Arming needs EKF3 on GPS.** Plane-4.7.3 refuses to arm ("AHRS: not using configured AHRS type") until EKF3 uses GPS. That happened at about 50 s of simulation time in every run.
 - **Free-run speed:** lockstep alone does not stop SITL from pacing itself to real time. With `--speedup 1` a run went at 1.0× real time; with `--speedup 100` it went at about 10× (one CPU for SITL), so a 100 s flight takes about 10 s.
-- **Altitude hold after a fast climb:** centring the throttle stick at 1.15 m/s in QHOVER overshot the height by 0.8 m. This is the firmware's jerk-limited stop. The scripted pilot eases the stick back over the last metre.
+- **Altitude hold after a fast climb:** centring the throttle stick at 1.15 m/s in QHOVER overshot the height by 0.8 m. This is the firmware's jerk-limited stop. The scripted pilot eases the stick back over the last 1.5 m. Even then the height rises about 0.3 m after the stick is centred, as the firmware's altitude hold settles.
 
 **Not verified. Check in the first week of milestone 1:**
 

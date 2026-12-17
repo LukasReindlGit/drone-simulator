@@ -59,7 +59,7 @@ const ON_GROUND_M = 0.05;
  * Centring the stick at full climb rate makes the firmware's jerk-limited stop overshoot
  * (ArduPlane SITL: 0.8 m above the target from 1.15 m/s).
  */
-const EASE_M = 1;
+const EASE_M = 1.5;
 /** The least climb stick while easing in: still clearly outside the throttle dead zone. */
 const APPROACH_THROTTLE = 0.6;
 /** Spool-up time after arming, and the wait on the ground before disarming, s. */

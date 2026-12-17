@@ -28,8 +28,8 @@ describe("HoverScript", () => {
     // Climb after 2 s of spool-up, full climb stick until 1 m below the target.
     expect(at(12)).toMatchObject({ phase: "climb", throttle: 0.75, arm: true });
     expect(at(13.5)?.throttle).toBe(0.75);
-    // Easing in: at 2.5 m, 0.5 + 0.25 · 0.5 = 0.625; at 2.8 m clamped to 0.6.
-    expect(at(14.5)?.throttle).toBeCloseTo(0.625, 12);
+    // Easing in over the last 1.5 m: at 2 m, 0.5 + 0.25 · 1 / 1.5 = 0.6667; at 2.8 m clamped to 0.6.
+    expect(at(14)?.throttle).toBeCloseTo(0.5 + 0.25 / 1.5, 12);
     expect(at(14.8)?.throttle).toBe(0.6);
     // Hover from reaching 3 m, mid stick, for 10 s.
     expect(at(15)).toMatchObject({ phase: "hover", throttle: 0.5 });

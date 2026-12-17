@@ -25,4 +25,4 @@ Stick input goes to ArduPilot, never directly to the physics. What you feel is a
 3. **Refinement:** wind, gusts, voltage sag, sensor noise, failures.
 
 ## What the skin does and does not do
-Aerodynamics come from the skeleton, not the skin. Reshaping a fillet in Blender will not change how the aircraft flies. This is a deliberate simplification that fits the "is it flyable" goal.
+Aerodynamics and structure mass are precalculated per model from its geometry. A quick bake uses the skeleton while iterating, a full bake uses the actual skin, so reshaping the body in Blender does change how the aircraft flies. See [aerodynamics and mass properties](08-aerodynamics-and-mass.md).

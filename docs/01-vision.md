@@ -23,7 +23,7 @@ Physics within roughly 20-30% of reality is good enough for this.
 ## Non-goals (for now)
 - Predicting exact flight time, stall speed or performance.
 - Guaranteeing that PID tunes transfer to the real aircraft.
-- CFD, or deriving aerodynamics from an arbitrary mesh.
+- Realtime CFD. Aerodynamics are [precalculated per model](08-aerodynamics-and-mass.md).
 - Structural analysis (will the wing snap, will it flutter).
 - Automatic print preparation (splitting for the bed, joints, slicing).
 - Being a game. Flying should be enjoyable, but engineering feedback wins.

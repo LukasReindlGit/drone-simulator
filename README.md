@@ -22,3 +22,4 @@ The first aircraft is an **X-wing tailsitter**: four props, takes off like a qua
 - [Decision log](docs/05-decisions.md)
 - [Open questions](docs/06-open-questions.md)
 - [Software architecture](docs/07-architecture.md)
+- [Aerodynamics and mass properties](docs/08-aerodynamics-and-mass.md)

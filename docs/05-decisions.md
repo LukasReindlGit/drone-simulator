@@ -15,3 +15,4 @@ Decisions from the initial concept session, 2026-12-17.
 | Size class | 40-60 cm, 0.5-1.2 kg | Sub-250 g; 80 cm+ | Cheap parts, room for ArduPilot hardware, printable |
 | Print scope | Skin + skeleton + mount positions | Print-ready STLs; structural checks | Mount positions matter for weight distribution; the rest can wait |
 | First milestone | Vertical slice through all layers | Hover-only; full flight first; Blender first | Proves the whole workflow early |
+| Aerodynamics and center of mass | Real, precalculated per model from its geometry | Skeleton-only approximations; skin mass entered by hand | The actual shape and weight distribution should decide how it flies |

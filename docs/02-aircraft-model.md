@@ -9,7 +9,7 @@ The answer is **split ownership**. An aircraft has layers, and each layer has on
 | Skeleton | wings and their dimensions, motor positions and axes, control layout | Simulator | aerodynamics, firmware configuration |
 | Parts | chosen motors, props, ESCs, battery, flight controller, GPS, ... | Simulator | mass, thrust, shopping list |
 | Mounts | position and orientation of every part in the airframe | Simulator | center of gravity, inertia, printing |
-| Skin | outer shape, fillets, looks, print details | Blender | visuals, printed geometry |
+| Skin | outer shape, fillets, looks, print details | Blender | visuals, printed geometry, baked aerodynamics and structure mass |
 
 ## Parts catalog
 Parts are real products from a small curated catalog with datasheet values (mass, dimensions, thrust curve, capacity). Users can add their own. A finished design therefore implies a shopping list.

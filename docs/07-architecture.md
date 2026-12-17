@@ -130,6 +130,13 @@ As built in [#4](https://github.com/LukasReindlGit/drone-simulator/issues/4) (`p
 
 As built in [#5](https://github.com/LukasReindlGit/drone-simulator/issues/5): `SimModel` and its parts (`Rotor`, `ContactPoint`, `BatteryModel`, `Curve`) are types in `packages/design/src/sim-model.ts`, together with `Vec3`, `Mat3` and `ActuatorId`; `physics` imports them as types only and re-exports `Vec3`, so the arrow `design ← physics` holds. Rotors carry measured static thrust, torque and current curves over the command; `aero` is not there yet and joins with [#15](https://github.com/LukasReindlGit/drone-simulator/issues/15). The implementation is `RigidBodyPhysics` (`packages/physics/src/rigid-body.ts`): `reset(initial, env)` takes a partial `InitialState` and returns the `TruthState` there, because the initial acceleration needs the environment; `step` checks every force source for non-finite output and throws `PhysicsInvalidError` naming the source. `TruthState` holds the CG's position, velocity and kinematic acceleration (NED), the attitude quaternion, the body rates and the battery. The ground is the plane NED down = 0, so the world origin sits on the ground below the spawn point. `toSensorFrame(truth, env)` in `sensors` turns a truth state into a `SensorFrame` with ideal sensors at the CG.
 
+As built in [#6](https://github.com/LukasReindlGit/drone-simulator/issues/6):
+
+- `FirmwareProfile` (`packages/firmware-ardupilot/src/copter-tailsitter.ts`) takes a `SimModel` for now, because `ResolvedAircraft` comes with [#7](https://github.com/LukasReindlGit/drone-simulator/issues/7)/[#8](https://github.com/LukasReindlGit/drone-simulator/issues/8). `params()` returns a `ParamSet` that `formatParamFile` writes in SITL's `--defaults` format. The one profile, `COPTER_TAILSITTER`, refuses a model whose rotors do not match ArduPilot's quad X tailsitter layout (`checkQuadXTailsitter`). It also computes `Q_M_THST_HOVER` from the weight and the thrust curves.
+- `PilotInput` lives in `protocol`, since the browser sends it and the host consumes it. `firmware-ardupilot` now depends on `protocol` (a leaf) for that type, so the profile's `rc()` can take it. The arrows above are unchanged otherwise.
+- `PilotSource`, the scripted `HoverScript`, a minimal free-run loop `runFreeRun` and a crash check from contact points live in `host`. The session state machine, real-time pacing and the recorder are [#9](https://github.com/LukasReindlGit/drone-simulator/issues/9).
+- A read-only MAVLink reader (`MavlinkStatusClient`: armed state, mode, status texts) lives in `firmware-ardupilot`, with the other firmware specifics. The session's full MAVLink client replaces or extends it later.
+
 Inside `physics`, forces come from a list of `ForceSource`s (gravity, rotor, aero, contact) built from the `SimModel`. That list is an internal detail, not a cross-module contract. Milestone 1 already has four kinds of force, so this is not speculative.
 
 ## 4. The flight loop
@@ -426,13 +433,24 @@ Checked against ArduPilot's source and docs (master branch and the Plane tailsit
 - **Stepping** (smoke test): `frame_count` starts at 0 and goes up by exactly 1 per accepted reply; 400 lockstep steps with a minimal reply (`timestamp`, `imu.gyro`, `imu.accel_body`, `position`, `velocity`, `quaternion`) took well under a second in free-run. The first packets after start carry PWM 0 on every channel (outputs not initialised yet), so the firmware link must read 0 as "no output", not as a pulse width.
 - **Output start-up and lost replies** (`link-sitl.test.ts`, run by `scripts/sitl-smoke.sh`, [#4](https://github.com/LukasReindlGit/drone-simulator/issues/4)): with `smoke.parm`, PWM stays 0 on every channel until about frame 6080, i.e. about 5 s of simulated time. Then SERVO1, 2, 4 = 1500, SERVO3 = 1100, SERVO5..8 = 1000 µs (disarmed). When one reply is lost, SITL re-sends the frame after about 1.1 s, the link answers it with the previous reply, and SITL moves on to the next frame with no gap. Real packets for the unit tests are recorded with `packages/firmware-ardupilot/scripts/record-servo-packets.mjs`.
 
+**Verified by the closed-loop hover ([#6](https://github.com/LukasReindlGit/drone-simulator/issues/6), `scripts/sitl-hover.sh`, `packages/host/src/hover-sitl.test.ts`)** against the same unmodified SITL container, with `docker/sitl/params/copter-tailsitter.parm`:
+
+- **JSON `rc` input:** SITL takes `rc_1`…`rc_6` from the JSON reply with no extra parameters. Arming, mode and throttle all came through.
+- **Arm/disarm switch:** `RC6_OPTION 153` (`RC_Channel::AUX_FUNC::ARMDISARM`, read in source) arms and disarms on the switch ("Throttle armed" / "Throttle disarmed").
+- **Motor outputs:** `SERVO5..8_FUNCTION 33..36` drive motor1..4. The output map scales 1000..2000 µs (`Q_M_PWM_MIN/MAX`) to the command 0..1.
+- **Motor numbering and spin directions** of a quad X copter tailsitter (`Q_FRAME_CLASS 1`, `Q_FRAME_TYPE 1`, `Q_TAILSIT_ENABLE 2`) in our body frame:
+  - Source: ArduPlane runs the VTOL controllers on an AHRS view rotated by `ROTATION_PITCH_90`. So the copter frame is x = body +z (belly), y = body +y, z = body −x. Motor1 is front right CCW, motor2 back left CCW, motor3 front left CW, motor4 back right CW (`AP_MotorsMatrix`, quad X), and CCW seen from above is `spin` +1 about the thrust axis body +x.
+  - SITL: with that layout the aircraft hovers upright within 0.3° and holds its heading within 0.5°. Pitch-forward, roll-right and yaw-right stick pulses lean or turn it the commanded way, on the commanded axis only.
+  - This was checked in flight, not with `MAV_CMD_DO_MOTOR_TEST`. A swapped motor or a reversed spin flips the sign of at least one axis, which the hover and the stick checks would show.
+- **Arming needs EKF3 on GPS.** Plane-4.7.3 refuses to arm ("AHRS: not using configured AHRS type") until EKF3 uses GPS. That happened at about 50 s of simulation time in every run.
+- **Free-run speed:** lockstep alone does not stop SITL from pacing itself to real time. With `--speedup 1` a run went at 1.0× real time; with `--speedup 100` it went at about 10× (one CPU for SITL), so a 100 s flight takes about 10 s.
+- **Altitude hold after a fast climb:** centring the throttle stick at 1.15 m/s in QHOVER overshot the height by 0.8 m. This is the firmware's jerk-limited stop. The scripted pilot eases the stick back over the last metre.
+
 **Not verified. Check in the first week of milestone 1:**
 
-- Whether the JSON `rc` input takes priority over SITL's other RC inputs without extra parameters (e.g. `RC_PROTOCOLS`).
-- Motor numbering and spin directions for a copter tailsitter in our body frame. Settle this with SITL's motor test, not from documentation.
-- RC switch option numbers for arm/disarm.
-- The servo output function numbers for motors and elevons.
+- The servo output function numbers for elevons.
 - Throttle failsafe behaviour in Q modes.
-- Whether SITL runs are bit-for-bit repeatable (sensor noise seeds).
+- Why the hovering tailsitter leans a steady 0.2–0.3° in QHOVER, which makes it drift several metres. Not Earth rotation: adding it to the gyro changed nothing.
+- Whether SITL runs are bit-for-bit repeatable (sensor noise seeds). Seen in #6: not across container starts. The outputs went live at 3.97 s of simulation time in some runs and 5.07 s in others, and arming moved with them, so flight results differ in the last digits.
 - PX4's simulator protocol, written from memory.
 - The maturity of TypeScript MAVLink libraries.

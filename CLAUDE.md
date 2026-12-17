@@ -47,7 +47,9 @@ Read `docs/07-architecture.md` (modules, contracts, stack) and `docs/08-aerodyna
 
 `scripts/check.sh` is what CI runs. Run it before every merge; never weaken a test to get green.
 CI also runs `scripts/sitl-smoke.sh` (real ArduPlane SITL in Docker, `docker/sitl`); run it too when a
-change touches the SITL image, `scripts/sitl*.sh` or the firmware link.
+change touches the SITL image, `scripts/sitl*.sh` or the firmware link. CI then runs
+`scripts/sitl-hover.sh` (closed-loop hover of the X-wing tailsitter); run it too when a change touches
+the firmware profile, physics, sensors, the flight loop or the hover test.
 
 ## Git rules (enforced by `.claude/hooks/guard_git.py`)
 

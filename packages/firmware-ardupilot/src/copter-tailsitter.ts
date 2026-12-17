@@ -2,7 +2,7 @@
 // Four motors in an X, no control surfaces: the motors control the aircraft in every flight phase.
 // Parameter names and values were read in the pinned release's source (docker/sitl), see the
 // comments at each one. docs/07-architecture.md sections 3, 4 and 5.
-import { interpolate, STANDARD_GRAVITY_MPS2, type SimModel, type Vec3 } from "@drone-sim/physics";
+import { interpolate, type SimModel, STANDARD_GRAVITY_MPS2, type Vec3 } from "@drone-sim/physics";
 import type { PilotInput } from "@drone-sim/protocol";
 import type { RcChannels } from "./link.js";
 import type { OutputMap } from "./outputs.js";

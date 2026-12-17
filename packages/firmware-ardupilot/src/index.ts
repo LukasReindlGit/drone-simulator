@@ -9,11 +9,15 @@ export {
   type LinkStats,
 } from "./ardupilot-link.js";
 export {
+  actuatorToThrust,
   bodyToCopterFrame,
   COPTER_TAILSITTER,
   checkQuadXTailsitter,
   type FirmwareProfile,
+  hoverCommand,
+  hoverThrottle,
   MODE_SWITCH,
+  MOTOR_MODEL,
   PLANE_MODE,
   QUAD_X_MOTORS,
   RC_CHANNEL,

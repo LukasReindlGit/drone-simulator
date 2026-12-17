@@ -38,8 +38,9 @@ export function crcX25(bytes: Iterable<number>, crc = 0xffff): number {
 
 /**
  * Splits a byte stream into MAVLink frames. Returns HEARTBEAT and STATUSTEXT messages whose
- * checksum is correct; skips everything else, and resynchronises on the next start byte after
- * garbage or a bad checksum.
+ * checksum is correct and skips everything else byte by byte. A stray start byte that claims a
+ * frame longer than the data so far holds parsing until enough bytes have arrived to rule it out,
+ * which on a live stream is a short delay, never a loss.
  */
 export class MavlinkParser {
   private buf = new Uint8Array(0);
@@ -68,24 +69,27 @@ export class MavlinkParser {
           ((joined[i + 8] as number) << 8) |
           ((joined[i + 9] as number) << 16)
         : (joined[i + 5] as number);
+      // Only a frame whose checksum checks out is consumed whole. For any other message the
+      // checksum cannot be verified (its CRC_EXTRA is not in the table), so the start byte may be
+      // a stray byte inside another frame: move on by one byte and keep looking.
       const def = MESSAGES[msgId];
-      if (def !== undefined) {
-        const crcEnd = i + headerLength + len;
-        const crc = crcX25([def.crcExtra], crcX25(joined.subarray(i + 1, crcEnd)));
-        const wire = (joined[crcEnd] as number) | ((joined[crcEnd + 1] as number) << 8);
-        if (crc !== wire) {
-          i++;
-          continue;
-        }
-        const payload = new Uint8Array(Math.max(def.minLength, len));
-        payload.set(joined.subarray(i + headerLength, crcEnd));
-        out.push({
-          msgId,
-          sysId: joined[i + (v2 ? 5 : 3)] as number,
-          compId: joined[i + (v2 ? 6 : 4)] as number,
-          payload,
-        });
+      const crcEnd = i + headerLength + len;
+      const wire = (joined[crcEnd] as number) | ((joined[crcEnd + 1] as number) << 8);
+      if (
+        def === undefined ||
+        crcX25([def.crcExtra], crcX25(joined.subarray(i + 1, crcEnd))) !== wire
+      ) {
+        i++;
+        continue;
       }
+      const payload = new Uint8Array(Math.max(def.minLength, len));
+      payload.set(joined.subarray(i + headerLength, crcEnd));
+      out.push({
+        msgId,
+        sysId: joined[i + (v2 ? 5 : 3)] as number,
+        compId: joined[i + (v2 ? 6 : 4)] as number,
+        payload,
+      });
       i += frameLength;
     }
     this.buf = joined.slice(i);

@@ -2,13 +2,26 @@
 # Run a command with the project's pinned Node.js and pnpm, inside Docker. Needs only Docker.
 #   scripts/node.sh pnpm install
 # The repo is mounted at /work; downloads are cached in the git-ignored .cache/ directory.
+# Optional environment:
+#   DRONE_SIM_NODE_NETWORK  passed to docker run --network, e.g. container:drone-sim-sitl to share
+#                           the SITL container's network namespace (scripts/sitl-smoke.sh)
+#   DRONE_SIM_NODE_ENV      space-separated NAME=value pairs passed to docker run --env
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 image='node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb'
 
+extra=()
+if [ -n "${DRONE_SIM_NODE_NETWORK:-}" ]; then
+  extra+=(--network "$DRONE_SIM_NODE_NETWORK")
+fi
+for pair in ${DRONE_SIM_NODE_ENV:-}; do
+  extra+=(--env "$pair")
+done
+
 mkdir -p "$root/.cache"
 exec docker run --rm --init \
   --name "drone-sim-node-$$" \
+  ${extra[@]+"${extra[@]}"} \
   --cpus 2 \
   --user "$(id -u):$(id -g)" \
   --volume "$root:/work" \

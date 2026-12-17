@@ -16,3 +16,14 @@ jobs:
           persist-credentials: false
       # Same script as locally: install, lint, typecheck and tests in the pinned Node image.
       - run: scripts/check.sh
+
+  sitl-smoke:
+    runs-on: ubuntu-latest
+    # Compiles ArduPlane SITL from source with two jobs, then runs the JSON-backend smoke test.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Same script as locally: build the pinned SITL image, start SITL, smoke test, stop.
+      - run: scripts/sitl-smoke.sh

@@ -6,6 +6,7 @@
   "exports": "./dist/index.js",
   "dependencies": {
     "@drone-sim/physics": "workspace:*",
+    "@drone-sim/protocol": "workspace:*",
     "@drone-sim/sensors": "workspace:*"
   }
 }

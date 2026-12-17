@@ -27,3 +27,6 @@ jobs:
           persist-credentials: false
       # Same script as locally: build the pinned SITL image, start SITL, smoke test, stop.
       - run: scripts/sitl-smoke.sh
+      # Closed-loop hover of the X-wing tailsitter on the same image (built above, so cached):
+      # free-run, asserts altitude, attitude and no crash (#6).
+      - run: scripts/sitl-hover.sh

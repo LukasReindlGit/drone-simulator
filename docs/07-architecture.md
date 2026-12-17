@@ -1,0 +1,423 @@
+# Software architecture
+
+Status: proposal, 2026-12-17. Builds on [the decision log](05-decisions.md) and treats it as settled. It does **not** adopt the roadmap's milestones 2-5, the physics stages in [the simulation concept](03-simulation.md), or "differential thrust vs elevons". The design leaves room for all of them without depending on any.
+
+The owner asked for two things: **robust** and **modular**, so that functions can be added later. In this document:
+
+- *Robust* means a failure in one part is detected, named and contained. The firmware's own failsafes do their job, and every run can be reproduced in a test.
+- *Modular* means each future feature touches a small set of modules that can be named in advance. Section 10 checks that against five concrete additions.
+
+## 1. Summary of positions
+
+| Topic | Position |
+|---|---|
+| Processes | Browser app, **sim host** (Node.js), ArduPilot SITL (Docker), Blender addon. Physics and SITL always run on the same machine. |
+| Language | TypeScript for everything except the Blender addon (Python). One aircraft and mass-properties implementation is shared by browser and host. |
+| Clock | **The physics owns simulation time.** SITL runs in lockstep and follows the physics timestamp. The sim host decides real-time vs. as-fast-as-possible. |
+| Firmware link | ArduPilot's JSON SITL interface over UDP, behind a `FirmwareLink` interface. Nothing JSON-specific leaks out of it. |
+| Pilot input | Gamepad → browser → WebSocket → sim host → `rc` field of the JSON reply → ArduPilot. The physics never sees sticks. |
+| Browser transport | One WebSocket with versioned JSON messages. The host also serves the web app. |
+| Frames and units | SI units and NED/FRD inside the simulation, matching ArduPilot, so that boundary needs no conversion. glTF conventions for meshes. Two explicit conversion functions, both tested. |
+| Aircraft file | A directory: `aircraft.yaml` (versioned, migrated on load) plus glTF meshes. The skeleton is stored as template parameters. |
+| Blender sync | Through files, no socket. The host writes reference geometry; the addon writes the skin back; the host watches the file. |
+| Key seam | `SimModel`: a flat, numeric description compiled from the aircraft file. Physics only ever sees this. |
+
+## 2. System overview
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser"]
+    UI["builder UI"]
+    VIEW["3D view (Three.js)"]
+    PAD["gamepad (Gamepad API)"]
+    DESIGNb["design (shared TS)"]
+  end
+  subgraph Host["Simulation host (one machine)"]
+    GW["gateway: HTTP + WebSocket"]
+    SES["session: lifecycle, pacing, recorder"]
+    DESIGNh["design (shared TS)"]
+    PHY["physics + sensors"]
+    LINK["firmware link: ArduPilot JSON"]
+    MAV["MAVLink client"]
+    FILES["aircraft store + file watcher"]
+  end
+  SITL["ArduPilot SITL (ArduPlane, Docker)"]
+  BL["Blender + addon"]
+  DIR[("aircraft directory")]
+
+  UI --- DESIGNb
+  PAD -- "pilot input" --> GW
+  GW -- "state, events" --> VIEW
+  GW <--> SES
+  SES --> PHY
+  SES <--> LINK
+  LINK <-->|"UDP 9002: PWM / sensor JSON"| SITL
+  MAV <-->|"MAVLink TCP"| SITL
+  SES --- MAV
+  SES --- DESIGNh
+  FILES <--> DIR
+  BL <--> DIR
+  SES --- FILES
+```
+
+- **Browser.** Builder, 3D view, flight view and gamepad. It computes CG and mass live using the shared `design` package, so dragging the battery needs no round trip. It never runs the flight loop: a background tab gets its timers throttled, and a browser cannot speak UDP.
+- **Sim host.** One Node.js process. It runs the flight loop, supervises SITL, stores aircraft files, serves the web app and the WebSocket.
+- **SITL.** Unmodified ArduPlane in a Docker container, started and stopped by the host. It is co-located with the physics because lockstep runs at hundreds of round trips per second over UDP. Only the WebSocket is allowed to cross a network.
+- **Blender.** Outside the loop. It talks to the rest only through files in the aircraft directory.
+
+This partly answers [open question 4](06-open-questions.md): the host plus SITL run as one unit, locally in Docker for milestone 1. A remote host also works, because only the WebSocket crosses the network. Over a network the pilot feels one network round trip of latency on top of the local loop.
+
+## 3. Modules and their contracts
+
+| Module | Runs in | Responsibility | Must not know about |
+|---|---|---|---|
+| `aircraft` | browser, host | schema, load, validate, migrate, save | physics, firmware |
+| `catalog` | browser, host | parts data (YAML files in the repo) and lookup | everything else |
+| `design` | browser, host | expand skeleton template; mass, CG and inertia; compile `SimModel`; design warnings | firmware, transport |
+| `physics` | host | rigid body, force sources, ground contact, battery; produces truth state | file format, firmware, wall clock |
+| `sensors` | host | truth state → `SensorFrame` (IMU, position, velocity, battery) | firmware protocol |
+| `firmware/ardupilot` | host | `FirmwareProfile` (params, output map, RC map) and `FirmwareLink` (JSON/UDP, lockstep) | aircraft file, browser |
+| `session` | host | state machine, pacing, SITL process, recorder, crash events | rendering |
+| `gateway` | host | WebSocket protocol, static files, file watcher events | physics internals |
+| `protocol` | browser, host | WebSocket message types plus version | — |
+| `web` | browser | builder, viewer, flight HUD, gamepad mapping | firmware |
+| `blender-addon` | Blender | load reference, export skin | the aircraft schema (it only sees glTF and a small manifest) |
+
+Dependencies point one way: `aircraft` ← `design` ← `physics` / `firmware` ← `session` ← `gateway`. `catalog` and `protocol` are leaves. Physics, sensors and design do no I/O. That one rule makes most of the testing in section 9 possible.
+
+### The contracts that matter
+
+Sketches, not final code:
+
+```ts
+// design → physics. Physics knows nothing else about an aircraft.
+interface SimModel {
+  massKg: number;
+  cgBody: Vec3;                 // m, FRD body frame, from the design origin
+  inertiaBody: Mat3;            // kg·m², about the CG
+  rotors: Rotor[];              // position, thrust axis, spin direction, thrust/torque curves, actuatorId
+  drag: DragTerm[];             // milestone 1: one bluff-body term
+  contacts: ContactPoint[];     // kind: "gear" | "structure"
+  battery: BatteryModel;
+}
+
+type ActuatorId = string;                       // "motor1", later "elevon_left", ...
+type ActuatorCommands = Record<ActuatorId, number>; // motors 0..1, servos -1..1
+
+interface Physics {                             // deterministic: no I/O, no wall clock
+  reset(initial: TruthState): void;
+  step(dt: number, cmd: ActuatorCommands, env: Environment): TruthState;
+}
+
+// Firmware side: one implementation per firmware, plus a fake for tests.
+interface FirmwareLink {
+  nextFrame(): Promise<FirmwareFrame | LinkEvent>;   // outputs + frame counter, or reset/timeout
+  reply(sensors: SensorFrame, rc: RcChannels): void;
+}
+interface FirmwareProfile {
+  params(a: ResolvedAircraft): ParamSet;             // complete parameter file for this aircraft
+  outputs(a: ResolvedAircraft): OutputMap;           // channel → actuatorId + scaling
+  rc(p: PilotInput): RcChannels;                     // sticks and buttons → RC PWM, incl. failsafe
+}
+
+interface PilotSource { latest(simTime: number): PilotInput }  // gamepad over WebSocket, or a script
+```
+
+Inside `physics`, forces come from a list of `ForceSource`s (gravity, rotor, drag, contact) built from the `SimModel`. That list is an internal detail, not a cross-module contract. Milestone 1 already has four kinds of force, so this is not speculative.
+
+## 4. The flight loop
+
+### Lockstep and the clock
+
+ArduPilot SITL, started with `--model JSON:<host-ip>`, sends a binary servo packet over UDP to port 9002. It waits for a newline-framed JSON reply and moves its own clock to the `timestamp` in that reply. So the physics owns time, and SITL cannot drift away from it.
+
+```mermaid
+sequenceDiagram
+  participant S as SITL (ArduPlane)
+  participant L as firmware link
+  participant SE as session
+  participant P as physics + sensors
+  participant G as gateway → browser
+  loop every frame (frame_rate, 400 Hz default for QuadPlane)
+    S->>L: servo packet {magic, frame_rate, frame_count, pwm[16]}
+    L->>SE: FirmwareFrame (or duplicate / reset / timeout)
+    SE->>P: step(1/frame_rate, actuators from OutputMap, env)
+    P-->>SE: truth state, SensorFrame, events
+    SE->>L: reply(SensorFrame, rc from latest PilotInput)
+    L->>S: JSON line {timestamp, imu, position, velocity, quaternion, battery, rc}
+    SE-->>G: every ~16 ms: state snapshot
+  end
+```
+
+Rules for the link:
+
+- **Duplicate `frame_count`:** resend the previous reply and do not step. SITL re-sends when it gets no answer.
+- **`frame_count` goes back or restarts:** SITL was restarted. Reset the physics to the spawn state.
+- **Gap in `frame_count`:** log it and continue. The integration step comes from `frame_rate`, not from the gap.
+- **Always send `quaternion`, never Euler `attitude`.** A hovering tailsitter sits at about 90° pitch, which is gimbal lock for Euler angles. When both are sent, ArduPilot uses the quaternion.
+- `imu.accel_body` is **specific force** as an accelerometer measures it. At rest it reads `[0, 0, -9.81]` in FRD, not zero.
+- Values are checked before sending (see section 8). SITL stops if a required field is missing, so a NaN must never reach it.
+
+**Pacing.** The session has two modes:
+
+- *real-time:* sleep until wall clock catches up with sim time.
+- *free-run:* no sleep. Used for tests and later for batch evaluation.
+
+Lockstep means an overrun (a GC pause, a slow step) only slows the simulation. It never desyncs it. The host reports the real-time factor to the browser so this is visible.
+
+**Parameters.** For every session the firmware profile writes a complete parameter file from the aircraft. SITL starts with that file as defaults and a wiped EEPROM, so no hidden firmware state carries over between sessions. Tuning changes are saved as overrides in the aircraft file (section 6).
+
+**MAVLink.** The host connects to SITL's MAVLink TCP port. It reads armed state, flight mode and status texts and shows them in the browser. An external ground station (Mission Planner, QGroundControl) can connect to a second port as a debugging aid for free.
+
+### Gamepad path
+
+1. The browser polls the Gamepad API every animation frame. It maps the "standard" gamepad layout to a firmware-agnostic `PilotInput`: roll, pitch, yaw, throttle, plus buttons for arm and flight mode. It sends this at about 50 Hz, with a sequence number.
+2. The host keeps only the latest `PilotInput`. Each frame, `FirmwareProfile.rc()` turns it into RC PWM channels, and they go out in the JSON reply's `rc` object (`rc_1`…`rc_12`).
+3. ArduPilot reads those channels as a normal RC receiver.
+
+Arm and mode buttons become RC switch channels, configured by the profile's parameters, so the pilot uses the aircraft exactly like a radio. The physics is not in this path at all, which keeps the rule from [the simulation concept](03-simulation.md): stick input goes to ArduPilot.
+
+Why not MAVLink `RC_CHANNELS_OVERRIDE`? The JSON route delivers sticks in step with sim time, works the same in free-run, and reuses one socket.
+
+### Browser transport
+
+One WebSocket, JSON messages, each with `"v": <protocol version>` and `"type"`:
+
+```jsonc
+// host → browser, ~60 Hz while flying
+{ "v": 1, "type": "state", "t": 12.3025, "pos_ned": [0.1, -0.2, -3.05],
+  "q_ned_frd": [0.707, 0, 0.707, 0], "motors": [0.52, 0.55, 0.51, 0.54], "rtf": 0.99 }
+// browser → host
+{ "v": 1, "type": "pilot", "seq": 812, "roll": 0.0, "pitch": -0.1, "yaw": 0.0, "throttle": 0.48,
+  "buttons": { "arm": true, "mode": 1 } }
+// host → browser, on change: session state, MAVLink mode/armed/statustext, file events, crash reports
+```
+
+The browser renders at its own frame rate, interpolating between the last two snapshots. JSON at 60 Hz is small (well under 50 kB/s). A binary encoding is a later optimization behind the same message types.
+
+## 5. Coordinate frames and units
+
+**Units.** SI everywhere inside the code: m, kg, s, N, rad, V, A. There are two exceptions:
+
+- PWM in µs, only inside the firmware link and profile.
+- Units shown in the UI, e.g. mm, g and degrees.
+
+In the aircraft file every dimensional key carries its unit as a suffix (`span_m`, `mass_kg`, `sweep_deg`). The loader converts to SI and radians. This keeps the file readable and still unambiguous.
+
+**Frames.**
+
+| Frame | Convention | Used by |
+|---|---|---|
+| World | NED, local tangent plane, origin at the spawn point | physics, ArduPilot JSON |
+| Body / design | FRD: x forward **in cruise**, y right, z down. Origin at a fixed design datum (the nose point of the skeleton) | aircraft file, design, physics, ArduPilot |
+| Mesh | glTF: +Y up, +Z forward, +X left, meters | skin and reference files, Blender (via its glTF importer), Three.js |
+| Render world | Three.js: x = East, y = Up, z = South (right-handed) | browser only |
+
+Decisions that matter for the tailsitter:
+
+- **The body frame is the fixed-wing frame.** ArduPilot's tailsitter guide says AHRS orientation and level calibration are set up for fixed-wing flight. So a tailsitter standing on its tail has pitch ≈ +90°. Physics, sensors and firmware all agree on this without special cases.
+- **The skin is modeled in cruise orientation** (nose forward, horizontal) in Blender. The simulator stands it up for display.
+- There are exactly two hand-written conversions, `frdToGltf` and `nedToThree`, and both have unit tests. Blender's built-in glTF importer and exporter handle the Z-up conversion, so we write no Blender-specific math.
+
+## 6. The aircraft file format
+
+This answers [open question 6](06-open-questions.md). An aircraft is a **directory**, so it is git-friendly and diffs well:
+
+```
+xwing-01/
+  aircraft.yaml          # the source of truth for skeleton, parts, mounts, firmware overrides
+  skin/skin.glb          # written by Blender (owned by Blender)
+  skin/skin.blend        # optional Blender source, binary
+  reference/skeleton.glb # generated by the sim for Blender, not hand-edited, may be git-ignored
+  reference/manifest.json
+```
+
+```yaml
+format: drone-sim/aircraft
+version: 1                       # integer, bumped on any incompatible schema change
+name: xwing-01
+skeleton:
+  template: x-wing-tailsitter    # templates are code. The file stores their parameters, not the expansion
+  params: { span_m: 0.52, root_chord_m: 0.12, tip_chord_m: 0.08, x_angle_deg: 90 }
+parts:                           # snapshot of catalog values, so a catalog edit never silently changes a design
+  battery:   { catalog: lipo-4s-1500, mass_kg: 0.185, size_m: [0.075, 0.035, 0.032], capacity_ah: 1.5 }
+  motor:     { catalog: m2306-1700kv, mass_kg: 0.032, thrust_curve: [[0, 0], [0.5, 4.1], [1.0, 9.8]] }
+mounts:
+  - { id: bat, part: battery, position_m: [0.06, 0, 0.0], rotation_deg: [0, 0, 0] }
+  - { id: m1, part: motor, slot: motor_1 }   # motor positions come from skeleton slots
+skin:
+  file: skin/skin.glb
+  modeled_against: 3f9c2a        # skeleton revision hash at export time
+  mass: { kg: 0.21, cg_m: [0.18, 0, 0] }   # milestone 1: entered by hand (see open question 2)
+firmware:
+  profile: ardupilot-copter-tailsitter
+  param_overrides: { Q_A_RAT_RLL_P: 0.18 }
+extensions: {}                   # free-form, kept on round trip, for experiments before they enter the schema
+```
+
+**Validation.** Validation is strict and happens on load. One schema (zod) serves the browser and the host, and also emits a JSON Schema for editors. A file either loads completely or is rejected with path-specific errors like `mounts[0].position_m: expected 3 numbers`. Unknown keys outside `extensions` are errors, so a typo cannot silently do nothing.
+
+**Versioning.** `version` is one integer. Every change gets a pure migration function `vN → vN+1`, plus a fixture file from the old version in the tests. Loading runs the chain of migrations; saving always writes the newest version. A host that sees a version newer than it knows refuses to load the file instead of guessing. Additive, optional fields don't require a bump.
+
+**Why template parameters, not expanded geometry?** "Longer wings" stays one number, and the design remains editable. A new airframe type is a new template, see section 10. Free-form skeletons, if ever needed, become a template whose parameters *are* an explicit list of surfaces and slots.
+
+## 7. Blender sync
+
+This answers [open question 7](06-open-questions.md) for milestone 1: **explicit and file-based, with a file watcher on the host.** There is no live socket.
+
+```mermaid
+sequenceDiagram
+  participant W as browser
+  participant H as sim host
+  participant D as aircraft directory
+  participant B as Blender addon
+  W->>H: open in Blender
+  H->>D: write reference/skeleton.glb + manifest (skeleton revision)
+  B->>D: "Load reference": import into a locked collection
+  Note over B: designer models the skin around it
+  B->>D: "Sync skin": export the Skin collection to skin/skin.glb + revision it was built on
+  D-->>H: file watcher: skin changed
+  H->>W: skin_changed → reload mesh
+```
+
+- The reference contains wing planforms, motor discs, boxes for every mounted part and a CG marker. The addon puts them in a collection that cannot be selected or edited. Each side writes only its own files, which enforces the "neither side overwrites the other side's layers" rule from [the aircraft model](02-aircraft-model.md).
+- The addon is small (two buttons). It never parses `aircraft.yaml`, so schema changes do not break it. If the addon is broken, Blender's built-in glTF import and export are a manual fallback.
+- **Drift:** if the skeleton changes after the skin was made, the browser warns "skin was modeled for an older skeleton". It does not block. Clicking "Load reference" again in Blender updates the guides.
+- A live link (the addon talks to the host's WebSocket) can come later. It replaces only the trigger. File ownership stays the same.
+
+## 8. Failure handling
+
+The host runs a session state machine. Every failure lands in a named state that the browser shows. Nothing fails silently.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Starting: Fly
+  Starting --> WaitingForFirmware: params written, SITL started
+  WaitingForFirmware --> Flying: first servo packet
+  WaitingForFirmware --> Failed: no packet within timeout
+  Flying --> Flying: SITL reset (frame_count restarts) → physics reset
+  Flying --> Crashed: crash event
+  Flying --> Failed: link timeout / SITL exited / physics invalid
+  Flying --> Idle: Stop
+  Crashed --> Idle
+  Failed --> Idle: user acknowledges (SITL stopped, log kept)
+```
+
+| Failure | Detection | Response |
+|---|---|---|
+| SITL crashes or hangs | process exit, or no servo packet for 2 s | session `Failed(firmware_lost)`, physics frozen, log kept, one-click restart |
+| Physics goes unstable | every step checks finite values and sane bounds (speed, angular rate, distance) | do not reply with bad data. `Failed(physics_invalid)` with the last good state and the offending force source |
+| Browser closes or the gamepad disconnects | no `pilot` message for 0.5 s | the profile sends failsafe RC (throttle below the failsafe threshold). **ArduPilot's own failsafe decides** what happens next, as on a real aircraft |
+| Host overloaded | real-time factor < 1 | the flight slows but stays correct (lockstep). Shown in the HUD |
+| Invalid or old aircraft file | schema validation, migration chain | rejected whole with path-specific errors, or migrated. Never half loaded |
+| Unusable design (thrust below weight, CG outside limits) | `design` warnings | shown before flight, and flying is still allowed. Finding out is the point |
+| Crash | physics contact events | `Crashed` with a reason: which contact point, impact speed, attitude, and whether motors were saturated. This is a first answer to [open question 8](06-open-questions.md) |
+
+**Recorder.** Every session writes a JSON Lines log: one line per frame with the PWM in, the RC out, the truth state and events, plus the parameter file and a hash of the aircraft. It is cheap, it is what explains a crash, and it is the input for replay tests.
+
+## 9. Testability
+
+The structure exists largely so that each layer can be tested without the layers above it:
+
+- **Pure core (`design`, `physics`, `sensors`, migrations).** Plain unit tests with no processes. Examples: a symmetric layout puts the CG on the centerline; free fall matches `g·t²/2`; at the hover throttle, thrust equals weight; at rest the accelerometer reads `-g` on z; every migration fixture loads.
+- **Firmware link against a fake SITL.** A test sends real recorded servo packets, including duplicates, gaps and a restart, and checks the replies byte for byte. A second `FirmwareLink` implementation, `FakeFirmware`, drives the physics with fixed outputs and no ArduPilot. This means the interface has two implementations from day one.
+- **Closed-loop integration in CI.** Headless SITL in Docker plus the host in free-run mode, with a scripted `PilotSource`: arm, climb to 3 m, hover for 10 s, land, disarm. The test asserts on altitude, attitude and "no crash". Because it runs in free-run mode it finishes in seconds. Lockstep and a fixed step make runs repeatable.
+- **Regression flights.** The same script runs against a few reference aircraft in `examples/`. A physics change that turns a flyable reference into an unflyable one fails CI.
+- **Replay.** A recorded log can be fed open-loop into a new physics version to see where trajectories diverge.
+
+## 10. Extension points, tested against future additions
+
+The seams are: `SimModel` and physics `ForceSource`s, skeleton templates, `FirmwareProfile`, `FirmwareLink`, `PilotSource`, `Environment`, and the versioned file and protocol. None of them is a plugin system: each is a TypeScript interface with one or two implementations, chosen in code.
+
+| Future addition | Touches | Does not touch |
+|---|---|---|
+| **Elevons / servos** | `aircraft` (control surfaces in the skeleton template, optional field, no version bump), `design` (servo actuators, surface geometry in `SimModel`), `physics` (control-surface force source; useful only together with a wing-lift model), ArduPilot profile (servo output functions, tailsitter mode with control surfaces instead of motors-only), builder UI, reference geometry for Blender | firmware link, session, transport, recorder, frames |
+| **New airframe type**, e.g. a plain quad | a new skeleton template in `design`, a new firmware profile (ArduCopter, or QuadPlane without tailsitter), the template picker in the UI. A plane would also need wing aerodynamics in `physics` | file format (the template is just a name), firmware link, transport, Blender addon |
+| **Wind and gusts** | `Environment` (wind field NED(t, position)), `sensors` (airspeed), a scenario setting in the UI. Physics already computes drag from air-relative velocity with wind = 0, so the force sources stay the same. Optionally `velocity_wind` in the JSON reply so ArduPilot logs ground-truth wind | aircraft file (wind belongs to a *scenario*, not to the aircraft), firmware profile, Blender |
+| **A different firmware** (e.g. PX4) | a new `FirmwareLink` (PX4 uses its own MAVLink HIL-sensor protocol instead of JSON) and a new `FirmwareProfile`, `firmware.profile` value in the file, a different SITL container | physics, sensors (`SensorFrame` is firmware-agnostic), design, browser, Blender |
+| **Autonomous test missions** | a scripted `PilotSource` (exists for CI), mission upload through the MAVLink client (AUTO mode), a headless "evaluate" command in the session that runs free-run and returns pass/fail. Later: many design variants in a batch | physics, firmware link, file format, Blender |
+
+The rule that keeps this true: **firmware-specific concepts (PWM, channel numbers, parameter names, JSON) live only in `firmware/*`.** The rest of the system speaks in actuator IDs, `PilotInput` and `SensorFrame`. This is also why "differential thrust vs elevons" does not need to be decided now: both are actuator layouts plus a profile.
+
+## 11. Milestone 1 mapped onto the architecture
+
+| Vertical-slice step | Modules |
+|---|---|
+| 1. See an X-wing tailsitter | `web` viewer, `aircraft` load, `design` expands the `x-wing-tailsitter` template, `gateway` serves it |
+| 2. Change span, battery, battery position; CG updates live | `web` builder + `design` mass properties in the browser, `catalog` (3-5 batteries), save via `gateway` |
+| 3. Edit the skin in Blender and sync back | `design` → reference glTF, `blender-addon`, file watcher, `web` reloads `skin.glb` |
+| 4. Fly: SITL, gamepad, take off, hover, land | `session`, `firmware/ardupilot` (copter-tailsitter profile, JSON link), `physics` (gravity, rotors, one drag term, ground contact, simple battery), `sensors`, gamepad path, MAVLink status |
+| 5. Export skin + skeleton + mounts | host export: skin as STL, skeleton and mounts as JSON (plus the reference glTF) in one folder |
+
+"A battery moved too far in step 2 is noticeable in step 4" works because the browser's CG and the physics' mass properties come from the **same** `design` code.
+
+**Deliberately not built for milestone 1:** plugin loading or registries; a generic entity/component system; binary protocol; live Blender link; wing aerodynamics; wind; more than one firmware link besides the test fake; multi-user, accounts or remote deployment tooling. Each interface above exists because milestone 1 already has two users of it (real and test, or browser and host). The one exception is `FirmwareProfile`, kept separate because ArduPilot parameter details would otherwise spread through the code.
+
+## 12. Recommended tech stack
+
+| Piece | Choice | Why |
+|---|---|---|
+| Language | TypeScript in a pnpm monorepo (`packages/aircraft`, `design`, `physics`, `firmware-ardupilot`, `protocol`, `host`, `web`) | The live CG in the browser and the physics must compute mass properties identically. One language makes that one implementation |
+| Host runtime | Node.js LTS (`dgram` for UDP, `ws` for WebSocket) | 400 steps/s of a 4-rotor rigid body is far within budget. Lockstep turns GC pauses into slowdown, not error |
+| Web | Vite + Three.js. A light UI framework (Svelte suggested; low stakes, pick what the owner likes) | Three.js loads glTF natively. Keeping the physics out of the render library keeps it testable |
+| Schema | zod, which also emits JSON Schema | one definition for browser, host and editor support |
+| Firmware | ArduPilot **ArduPlane**, a pinned stable release, built into a Docker image | tailsitters are QuadPlane features. Pinning keeps parameter names and behaviour stable |
+| MAVLink | a TypeScript MAVLink library; if it proves weak, a small pymavlink sidecar behind the same `session` interface | only status, arming and later missions use it, so it is easy to swap |
+| Blender | addon for current Blender LTS, Python, built-in glTF | no extra dependencies |
+| Tests | Vitest for packages; CI job with the SITL image for closed-loop flights | |
+
+**Alternatives considered.**
+
+- *Python host:* pymavlink and ArduPilot's own tooling are Python, but this duplicates `design` across two languages.
+- *Rust/WASM core:* one fast core for both sides, but a heavier toolchain during the concept phase. The pure `Physics.step` boundary keeps a later port contained if profiling ever asks for it.
+- *Physics in the browser:* rejected. It has no UDP, and background tabs get their timers throttled.
+
+## 13. Open questions answered here, and decisions for the owner
+
+Answered or narrowed (see [open questions](06-open-questions.md)):
+
+- **Q4 (where the host runs):** locally, physics and SITL together. Remote works later with no architecture change.
+- **Q6 (file format):** section 6.
+- **Q7 (Blender sync):** file-based with a watcher. A live link is an optional later step.
+- **Q8 (crash):** first answer in section 8. The thresholds need the owner (below).
+- **Q1 (tailsitter fit):** narrowed. ArduPilot documents "Copter Motor Only" tailsitters (`Q_TAILSIT_ENABLE = 2`, motors provide control in fixed-wing modes as well). The same page calls flying without control surfaces "usually not recommended". Hover for milestone 1 is not affected. The question still has to be answered before transition work.
+
+**Needs the owner:**
+
+1. **TypeScript for the host instead of Python.** This is the biggest tech choice; the reasons are in section 12.
+2. **Skin mass for milestone 1 entered by hand** (mass + CG per skin), computing it from mesh volume later. This affects [open question 2](06-open-questions.md).
+3. **Crash definition:** proposal is "a `structure` contact point touches the ground, or a `gear` contact hits faster than 1.5 m/s". Do you want stricter or looser?
+4. **Arming and flight modes on gamepad buttons**, sent as RC switch channels, the way a radio does it. Which buttons, and which flight modes on the switch for milestone 1? QHOVER and QLOITER are the obvious ones.
+5. **Body frame = cruise frame** and **skin modeled lying flat (cruise orientation) in Blender.** This matters to how the owner works in Blender.
+6. **Where `.blend` files live:** in the aircraft directory under git (binary, maybe Git LFS) or outside the repo.
+7. **Docker on the user's machine.** The UI needs no install, but flying needs Docker for SITL. That is consistent with "no install for the UI", but worth stating openly.
+8. **Which ArduPlane release to pin.**
+
+## 14. What was verified, and what was not
+
+Checked against ArduPilot's source and docs (master branch and the Plane tailsitter guide, December 2026):
+
+- **JSON backend** (`libraries/SITL/examples/JSON/readme.md`, `SIM_JSON.cpp`, `SIM_JSON.h`):
+  - Messages: UDP to port 9002, with replies going to the sender. The servo packet is `magic` (18458 for 16 channels, 29569 for 32), `frame_rate`, `frame_count`, `pwm[]` in µs. It is a raw struct in host byte order.
+  - JSON reply format: newline-framed. Only the newest complete message in a read is parsed.
+  - Required JSON fields: `timestamp`, `imu.gyro`, `imu.accel_body`, `position`, `velocity`, plus `attitude` or `quaternion` (quaternion wins if both are sent). SITL stops when a required field is missing.
+  - Optional JSON fields: `rc.rc_1..rc_12`, `battery.voltage/current`, `airspeed`, `velocity_wind`, `windvane`, `rng_1..6`, `no_time_sync`, `no_lockstep`.
+  - Timing: SITL blocks waiting for replies (lockstep by default), and its time follows `timestamp`. A timestamp going backwards is treated as a physics reset. `frame_count` resets when SITL restarts.
+  - Default `SIM_RATE_HZ`: 400 for QuadPlane.
+  - RC from the physics backend: consumed by `AP_RCProtocol_FDM`.
+- **Tailsitter setup:** `Q_TAILSIT_ENABLE` (1 normally, 2 for copter-motor-only tailsitters); `Q_TAILSIT_MOTMX`; `Q_TAILSIT_ANGLE` and the transition rate parameters; AHRS set up for fixed-wing flight. ArduPilot ships a SITL default parameter file `quadplane-copter_tailsitter.parm`: Quad X frame, `Q_TAILSIT_MOTMX 3`.
+
+**Not verified. Check in the first week of milestone 1:**
+
+- Re-send interval when SITL gets no reply: the readme says 10 s, while the code appears to re-send after about 1 s. The design works with either.
+- Quaternion component order in the JSON (assumed w, x, y, z).
+- Whether the JSON `rc` input takes priority over SITL's other RC inputs without extra parameters (e.g. `RC_PROTOCOLS`).
+- Motor numbering and spin directions for a copter tailsitter in our body frame. Settle this with SITL's motor test, not from documentation.
+- The exact SITL command-line flags for default parameters and EEPROM wipe.
+- RC switch option numbers for arm/disarm.
+- The servo output function numbers for motors and elevons.
+- Throttle failsafe behaviour in Q modes.
+- Whether SITL runs are bit-for-bit repeatable (sensor noise seeds).
+- PX4's simulator protocol, written from memory.
+- The maturity of TypeScript MAVLink libraries.

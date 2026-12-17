@@ -139,7 +139,7 @@ sequenceDiagram
   participant SE as session
   participant P as physics + sensors
   participant G as gateway → browser
-  loop every frame (frame_rate, 400 Hz default for QuadPlane)
+  loop every frame (frame_rate = SIM_RATE_HZ, SITL default 1200 Hz)
     S->>L: servo packet {magic, frame_rate, frame_count, pwm[16]}
     L->>SE: FirmwareFrame (or duplicate / reset / timeout)
     SE->>P: step(1/frame_rate, actuators from OutputMap, env)
@@ -394,7 +394,7 @@ Answered or narrowed (see [open questions](06-open-questions.md)):
 5. **Body frame = cruise frame** and **skin modeled lying flat (cruise orientation) in Blender.** This matters to how the owner works in Blender.
 6. **Where `.blend` files live:** in the aircraft directory under git (binary, maybe Git LFS) or outside the repo.
 7. **Docker on the user's machine.** The UI needs no install, but flying needs Docker for SITL. That is consistent with "no install for the UI", but worth stating openly.
-8. **Which ArduPlane release to pin.**
+8. **Which ArduPlane release to pin.** Proposed in #3: **Plane-4.7.3**, the current `ArduPlane-stable`. Reasons in [`docker/sitl/README.md`](../docker/sitl/README.md); changing it is a two-line edit in the `Dockerfile`.
 
 ## 14. What was verified, and what was not
 
@@ -406,17 +406,22 @@ Checked against ArduPilot's source and docs (master branch and the Plane tailsit
   - Required JSON fields: `timestamp`, `imu.gyro`, `imu.accel_body`, `position`, `velocity`, plus `attitude` or `quaternion` (quaternion wins if both are sent). SITL stops when a required field is missing.
   - Optional JSON fields: `rc.rc_1..rc_12`, `battery.voltage/current`, `airspeed`, `velocity_wind`, `windvane`, `rng_1..6`, `no_time_sync`, `no_lockstep`.
   - Timing: SITL blocks waiting for replies (lockstep by default), and its time follows `timestamp`. A timestamp going backwards is treated as a physics reset. `frame_count` resets when SITL restarts.
-  - Default `SIM_RATE_HZ`: 400 for QuadPlane.
+  - ~~Default `SIM_RATE_HZ`: 400 for QuadPlane.~~ Corrected below: the SITL default is 1200.
   - RC from the physics backend: consumed by `AP_RCProtocol_FDM`.
 - **Tailsitter setup:** `Q_TAILSIT_ENABLE` (1 normally, 2 for copter-motor-only tailsitters); `Q_TAILSIT_MOTMX`; `Q_TAILSIT_ANGLE` and the transition rate parameters; AHRS set up for fixed-wing flight. ArduPilot ships a SITL default parameter file `quadplane-copter_tailsitter.parm`: Quad X frame, `Q_TAILSIT_MOTMX 3`.
 
+**Verified against the pinned release, Plane-4.7.3 ([#3](https://github.com/LukasReindlGit/drone-simulator/issues/3), [`docker/sitl`](../docker/sitl/README.md)).** "Source" means read in that release's code; "smoke test" means seen by `scripts/sitl-smoke.sh` against the real, unmodified SITL container.
+
+- **Command-line flags** (source, `SITL_cmdline.cpp`; used by `scripts/sitl.sh`, smoke test): `--model JSON:<ipv4>` `--defaults <file>` `--wipe` `--serial0 tcp:0` `--speedup 1` `-I0`. The JSON target must be a dotted IPv4 address; SITL does not resolve host names. `--defaults` panics SITL if the file cannot be loaded, and SITL prints `Loaded defaults from <file>` when it can. `--wipe` wipes the EEPROM (`eeprom.bin` in the working directory); the container also starts from an empty tmpfs. SERIAL0 defaults to `tcp:0:wait`, which blocks start-up until a MAVLink client connects, so `--serial0 tcp:0` is required for a headless start.
+- **Quaternion component order: w, x, y, z** (source). `SIM_JSON.cpp` copies the four array elements into `Quaternion` `q1..q4`, and ArduPilot's `q1` is the scalar part. The smoke test's level attitude `[1, 0, 0, 0]` is accepted.
+- **Re-send interval: about 1.1 s**, not 10 s (source and smoke test). `recv_fdm` waits in 100 ms slices and re-sends the same servo packet once more than 1000 ms have passed; the smoke test measured 1101 ms. The readme's "10 s" is stale.
+- **`SIM_RATE_HZ` default: 1200** for the SITL board (source, `SITL.cpp`), and the smoke test saw `frame_rate` 1200 with only `Q_ENABLE 1` set. 400 Hz has to be set explicitly in the firmware profile's parameter file if that is the rate we want.
+- **Stepping** (smoke test): `frame_count` starts at 0 and goes up by exactly 1 per accepted reply; 400 lockstep steps with a minimal reply (`timestamp`, `imu.gyro`, `imu.accel_body`, `position`, `velocity`, `quaternion`) took well under a second in free-run. The first packets after start carry PWM 0 on every channel (outputs not initialised yet), so the firmware link must read 0 as "no output", not as a pulse width.
+
 **Not verified. Check in the first week of milestone 1:**
 
-- Re-send interval when SITL gets no reply: the readme says 10 s, while the code appears to re-send after about 1 s. The design works with either.
-- Quaternion component order in the JSON (assumed w, x, y, z).
 - Whether the JSON `rc` input takes priority over SITL's other RC inputs without extra parameters (e.g. `RC_PROTOCOLS`).
 - Motor numbering and spin directions for a copter tailsitter in our body frame. Settle this with SITL's motor test, not from documentation.
-- The exact SITL command-line flags for default parameters and EEPROM wipe.
 - RC switch option numbers for arm/disarm.
 - The servo output function numbers for motors and elevons.
 - Throttle failsafe behaviour in Q modes.

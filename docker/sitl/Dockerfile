@@ -31,7 +31,7 @@ RUN git init -q . \
  && test "$(git rev-parse "${ARDUPILOT_TAG}^{commit}")" = "${ARDUPILOT_COMMIT}" \
  && git -c advice.detachedHead=false checkout -q "${ARDUPILOT_COMMIT}" \
  && git submodule update -q --init --recursive --depth 1 \
-      modules/waf modules/mavlink modules/littlefs \
+      modules/waf modules/mavlink modules/littlefs modules/lwip \
       modules/DroneCAN/DSDL modules/DroneCAN/dronecan_dsdlc \
       modules/DroneCAN/libcanard modules/DroneCAN/pydronecan
 

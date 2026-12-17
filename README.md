@@ -22,7 +22,11 @@ scripts/check.sh                    # install, lint, typecheck, all tests (what 
 scripts/check.sh packages/physics   # the same, but only the tests matching a selector
 scripts/node.sh pnpm format         # format all files with Biome
 scripts/node.sh pnpm <command>      # any other pnpm command
+scripts/sitl-smoke.sh               # build the pinned ArduPlane SITL image and smoke-test it (CI job)
+scripts/sitl.sh start --params FILE # run SITL with the JSON backend; see docker/sitl/README.md
 ```
+
+The first SITL image build compiles ArduPilot and takes 10 to 20 minutes; later runs use Docker's cache.
 
 ## Documentation
 

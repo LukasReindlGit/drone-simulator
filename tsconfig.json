@@ -3,6 +3,7 @@
   "references": [
     { "path": "packages/aircraft" },
     { "path": "packages/bake" },
+    { "path": "packages/catalog" },
     { "path": "packages/design" },
     { "path": "packages/firmware-ardupilot" },
     { "path": "packages/host" },

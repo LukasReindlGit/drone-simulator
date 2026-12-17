@@ -9,3 +9,11 @@ export type {
   SimModel,
   Vec3,
 } from "./sim-model.js";
+export {
+  expandSkeleton,
+  type LoadedAircraft,
+  loadAircraft,
+  type MotorSlot,
+  type Skeleton,
+  type Wing,
+} from "./templates.js";

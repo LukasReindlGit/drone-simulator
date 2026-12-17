@@ -1,0 +1,20 @@
+# Motor and propeller sets. Test points as published; thrust converted from the published
+# gram-force with 1 gf = 9.80665e-3 N (standard gravity, CGPM 1901). Nothing is interpolated or
+# extrapolated.
+parts:
+  - id: xteam-xto2306-2450kv-5045x3
+    name: X-TEAM XTO-2306 2450KV with a 5045 tri-blade propeller
+    kind: propulsion
+    mass_kg: 0.033
+    kv_rpm_per_v: 2450
+    prop_diameter_m: 0.127 # "5045" = 5.0 in diameter, 4.5 in pitch; 5 in = 0.127 m
+    test:
+      cells: 4
+      points: # [throttle, thrust N, current A]; published as 1372 gf, 43.54 A, 644.4 W
+        - [1.00, 13.4547, 43.54]
+    sources:
+      - { url: "https://www.x-teamrc.com/product/xto-2306-fpv-drone-brushless-motor/", retrieved: "2026-12-17" }
+    notes:
+      - Manufacturer's own test, not independently confirmed. No RPM or torque is published, and there is no voltage column.
+      - Only the 100 % row is stored, so this is a single point and not a thrust curve. The published table also has 30 % (50 gf, 1.40 A, 15.5 W), 50 % (100 gf, 3.14 A, 34.9 W) and 85 % (284 gf, 12.15 A, 134.9 W), but their power divided by current is 11.1 V (3S nominal), against 14.8 V (4S nominal) for the 100 % row. They do not appear to belong to the same 4S test and are left out.
+      - The 33 g is as published; the page does not say whether it includes wires. The propeller's mass and the motor's outer size are not published.

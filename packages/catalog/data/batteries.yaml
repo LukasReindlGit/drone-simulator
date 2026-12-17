@@ -1,0 +1,59 @@
+# 4S LiPo packs for the 40-60 cm class. Values as printed on the source pages; size_m is
+# length, width, height. nominal_voltage_v is the 14.8 V printed for these 4S packs.
+parts:
+  - id: tattu-4s-850-75c
+    name: Tattu 850 mAh 4S 75C (XT60)
+    kind: battery
+    mass_kg: 0.107
+    size_m: [0.060, 0.0305, 0.030]
+    capacity_ah: 0.85
+    cells: 4
+    nominal_voltage_v: 14.8
+    discharge_c: 75
+    sources:
+      - { url: "https://readymaderc.com/products/details/tattu-850-4s-75c-xt60", retrieved: "2026-12-17" }
+    notes:
+      - The page's table gives width 30.5 mm and height 30 mm; its text gives 30 x 30.5 mm. Table order used.
+
+  - id: tattu-4s-1550-45c
+    name: Tattu 1550 mAh 4S 45C (XT60)
+    kind: battery
+    mass_kg: 0.178
+    size_m: [0.072, 0.036, 0.033]
+    capacity_ah: 1.55
+    cells: 4
+    nominal_voltage_v: 14.8
+    discharge_c: 45
+    sources:
+      - { url: "https://readymaderc.com/products/details/tattu-1550-45c-4s1p-lipo-xt60", retrieved: "2026-12-17" }
+    notes:
+      - Published weight tolerance is ±20 g. The shop lists the pack as discontinued.
+
+  - id: tattu-4s-1550-75c-hardcase
+    name: Tattu 1550 mAh 4S 75C hardcase (XT60)
+    kind: battery
+    mass_kg: 0.1945
+    size_m: [0.0951, 0.039, 0.0387]
+    capacity_ah: 1.55
+    cells: 4
+    nominal_voltage_v: 14.8
+    discharge_c: 75
+    sources:
+      - { url: "https://nitrohobbies.com/ta-hc-75c-1550-4s1p", retrieved: "2026-12-17" }
+    notes:
+      - Published tolerances are ±20 g, length ±5 mm, width and height ±2 mm.
+
+  - id: tattu-4s-1800-75c
+    name: Tattu 1800 mAh 4S 75C (XT60)
+    kind: battery
+    mass_kg: 0.202
+    size_m: [0.106, 0.036, 0.025]
+    capacity_ah: 1.8
+    cells: 4
+    nominal_voltage_v: 14.8
+    discharge_c: 75
+    sources:
+      - { url: "https://genstattu.com/tattu-1800mah-75c-4s1p-lipo-battery-pack-with-xt60-plug.html", retrieved: "2026-12-17" }
+      - { url: "https://www.readymaderc.com/products/details/tattu-1800-75c-4s1p-xt60", retrieved: "2026-12-17" }
+    notes:
+      - Other shops list different sizes and 198-219 g for this name, probably other production runs.

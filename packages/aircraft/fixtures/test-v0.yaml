@@ -1,0 +1,12 @@
+# Fixture for the migration mechanism. Version 0 never shipped: it is an invented older version
+# that called the aircraft's name `title`, and the test supplies its migration to version 1.
+format: drone-sim/aircraft
+version: 0
+title: from-v0
+skeleton:
+  template: x-wing-tailsitter
+  params: {}
+parts: {}
+mounts: []
+firmware:
+  profile: ardupilot-copter-tailsitter

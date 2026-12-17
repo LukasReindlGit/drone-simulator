@@ -8,6 +8,7 @@
     { "path": "packages/host" },
     { "path": "packages/physics" },
     { "path": "packages/protocol" },
+    { "path": "packages/sensors" },
     { "path": "packages/web" }
   ]
 }

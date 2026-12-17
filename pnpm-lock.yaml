@@ -27,13 +27,26 @@ importers:
 
   packages/design: {}
 
-  packages/firmware-ardupilot: {}
+  packages/firmware-ardupilot:
+    dependencies:
+      '@drone-sim/physics':
+        specifier: workspace:*
+        version: link:../physics
+      '@drone-sim/sensors':
+        specifier: workspace:*
+        version: link:../sensors
 
   packages/host: {}
 
   packages/physics: {}
 
   packages/protocol: {}
+
+  packages/sensors:
+    dependencies:
+      '@drone-sim/physics':
+        specifier: workspace:*
+        version: link:../physics
 
   packages/web: {}
 

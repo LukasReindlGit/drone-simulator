@@ -1,0 +1,36 @@
+{
+  "repo": "LukasReindlGit/drone-simulator",
+  "backlog_issue": 1,
+  "base_branch": "main",
+  "integration_branch": "ai/develop",
+  "branch_prefix": "ai/",
+  "protected_branches": [
+    "main",
+    "master",
+    "develop"
+  ],
+  "allow_push": false,
+  "check_command": "scripts/check.sh",
+  "project_description": "Browser-based flight simulator for 3D-printable drones and RC planes, flown by ArduPilot SITL with per-model baked aerodynamics and mass properties",
+  "format": {},
+  "triage": {
+    "opus_labels": [
+      "security"
+    ],
+    "opus_title_regex": "",
+    "sonnet_labels": [
+      "documentation"
+    ],
+    "sonnet_title_regex": "\\b(typo|wording|css|styling|translation|i18n)\\b"
+  },
+  "limits": {
+    "max_turns": 250,
+    "run_timeout_hours": 4,
+    "max_runs_per_issue": 3,
+    "max_failures_in_a_row": 2
+  },
+  "kit": {
+    "url": "https://github.com/LukasReindlGit/AI-github-setup",
+    "version": "1.0.0"
+  }
+}

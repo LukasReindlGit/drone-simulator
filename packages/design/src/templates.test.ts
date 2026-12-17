@@ -25,6 +25,7 @@ describe("x-wing-tailsitter", () => {
     ] as const;
     const { slots } = expand();
     expect(slots.map((s) => s.id)).toEqual(["motor_1", "motor_2", "motor_3", "motor_4"]);
+    expect(slots.map((s) => s.actuatorId)).toEqual(["motor1", "motor2", "motor3", "motor4"]);
     slots.forEach((slot, i) => {
       const [y, z, spin] = expected[i] ?? [0, 0, 0];
       expect(slot.positionBody[0]).toBeCloseTo(-0.03, 12);
@@ -51,6 +52,17 @@ describe("x-wing-tailsitter", () => {
     expect(wing?.tipTrailingEdge[0]).toBeCloseTo(-0.2, 12);
     expect(wing?.tipTrailingEdge[1]).toBeCloseTo(tip, 12);
     expect(wing?.tipTrailingEdge[2]).toBeCloseTo(tip, 12);
+  });
+
+  test("stands on the tips' trailing edges; nose and tips' leading edges are structure", () => {
+    const { wings, contacts } = expand();
+    expect(contacts.filter((c) => c.kind === "gear").map((c) => c.positionBody)).toEqual(
+      wings.map((w) => w.tipTrailingEdge),
+    );
+    expect(contacts.filter((c) => c.kind === "structure").map((c) => c.positionBody)).toEqual([
+      [0, 0, 0],
+      ...wings.map((w) => w.tipLeadingEdge),
+    ]);
   });
 
   test.each([
@@ -105,6 +117,10 @@ firmware: { profile: ardupilot-copter-tailsitter }
       'mounts[1].slot: slot "motor_1" is already taken',
     ],
     ["[{ id: m1, part: fc, slot: motor_1 }]", "mounts[0].part: slot"],
+    [
+      "[{ id: m1, part: prop, position_m: [0, 0, 0] }]",
+      "mounts[0].part: a part of kind propulsion must be mounted in a motor slot",
+    ],
   ])("rejects %s", (mounts, message) => {
     expect(() => loadAircraft(file(mounts))).toThrow(AircraftFileError);
     expect(() => loadAircraft(file(mounts))).toThrow(message);

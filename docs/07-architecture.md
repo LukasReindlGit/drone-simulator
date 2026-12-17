@@ -283,6 +283,13 @@ As built in [#7](https://github.com/LukasReindlGit/drone-simulator/issues/7):
 - Every part snapshot has a `kind` (`battery`, `propulsion`, `component`). A `propulsion` part is a motor together with its propeller, because a thrust test belongs to that combination; it stores the published test points `[throttle, thrust N, current A]`. The YAML example above is the original sketch; `examples/x-wing-tailsitter/aircraft.yaml` is a real v1 file.
 - No JSON Schema is emitted yet.
 
+As built in [#8](https://github.com/LukasReindlGit/drone-simulator/issues/8) (in `design`, no I/O):
+
+- `compileAircraft(loaded, { structure? })` returns the `SimModel` and the design warnings. `aircraftMass` (`mass.ts`) sums the mounted parts with an optional structure contribution (the future mass bake's result) into mass, CG and inertia about the CG. A part with `size_m` is a uniform box, one without is a point mass. Its centre sits at `position_m`, turned by `rotation_deg = [roll, pitch, yaw]`, read as the aerospace Z-Y-X sequence (yaw, then pitch, then roll); a part in a slot is aligned with the body axes.
+- A `propulsion` part must sit in a motor slot: the slot gives its rotor the position, thrust axis, spin and `actuatorId`. `loadAircraft` rejects a free-mounted one. `rotorCurves` (`propulsion.ts`) turns the published test into thrust, torque and current curves. Every step that fills a gap is named there (one-point tests, torque from Kv).
+- Contact points come from the template (`Skeleton.contacts`). Their material and the battery's voltage curve and resistance are named placeholders in `compile.ts`, until the file has fields for them.
+- Warnings: thrust-to-weight ≤ 1, a CG outside the rotors' footprint (hover balance with parallel thrust axes), a propulsion test on a different cell count than the battery, and a test that ends below full throttle. A longitudinal CG limit for wing-borne flight needs the aero tables ([#15](https://github.com/LukasReindlGit/drone-simulator/issues/15)).
+
 **Why template parameters, not expanded geometry?** "Longer wings" stays one number, and the design remains editable. A new airframe type is a new template, see section 10. Free-form skeletons, if ever needed, become a template whose parameters *are* an explicit list of surfaces and slots.
 
 ## 7. Blender sync

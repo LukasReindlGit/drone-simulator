@@ -10,12 +10,17 @@ function sampled(f: (c: number) => number, n = 10): Curve {
   return Array.from({ length: n + 1 }, (_, i): [number, number] => [i / n, f(i / n)]);
 }
 
-/** Static thrust of one motor at full command, N. Thrust-to-weight about 2.9 for the whole aircraft. */
+/**
+ * Static thrust of one motor at full command (PWM 2000 µs), N: thrust-to-weight 2.9. ArduPilot
+ * never commands more than Q_M_SPIN_MAX = 0.95, where the curve gives 4.6 N (2.7).
+ */
 const MAX_THRUST_N = 5;
 /**
- * Shape of the thrust curve: ArduPilot's own thrust model, T/Tmax = (1 - e)·c + e·c² with
- * e = MOT_THST_EXPO = 0.65, its default (AP_Motors_Thrust_Linear). The firmware linearises
- * exactly this shape.
+ * Shape of the thrust curve: T/Tmax = (1 - e)·c + e·c² with e = 0.65, the shape of ArduPilot's
+ * thrust model (MOT_THST_EXPO default, AP_Motors_Thrust_Linearization.cpp), but over the whole
+ * command 0..1. ArduPilot assumes that shape between SPIN_MIN and SPIN_MAX instead, so its
+ * linearisation is close, not exact: a named approximation of these illustrative motors, which
+ * the closed loop and the hover throttle computed through ArduPilot's own model absorb.
  */
 const THRUST_EXPO = 0.65;
 const thrust = (c: number) => MAX_THRUST_N * ((1 - THRUST_EXPO) * c + THRUST_EXPO * c * c);

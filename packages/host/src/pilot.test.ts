@@ -43,6 +43,25 @@ describe("HoverScript", () => {
     expect(s.done).toBe(true);
   });
 
+  test("a refused arm: switch down for 2 s, then up again, climb once the props spin", () => {
+    let spinning = false;
+    const s = new HoverScript({ heightM: () => 0, armAtS: 1, propsSpinning: () => spinning });
+    const arm: boolean[] = [];
+    for (let i = 0; i <= 1000; i++) {
+      const t = i / 100;
+      // The firmware arms on the second try only (switch up again at 5 s).
+      spinning = t >= 5.5;
+      arm.push(s.latest(t).buttons.arm);
+    }
+    // Up at 1 s, no spin by 3 s → down 3..5 s → up at 5 s, spinning by 7 s → climb.
+    expect(arm[200]).toBe(true);
+    expect(arm[400]).toBe(false);
+    expect(arm[600]).toBe(true);
+    expect(s.armAttempts).toBe(1);
+    expect(s.phaseStartS.climb).toBeCloseTo(7, 1);
+    expect(s.phase).toBe("climb");
+  });
+
   test("bouncing on touchdown restarts the one-second wait", () => {
     const h = (t: number) => (t < 0.5 ? 0 : t < 1 ? 0.1 : 0);
     const s = new HoverScript({ heightM: () => current, armAtS: 0 });

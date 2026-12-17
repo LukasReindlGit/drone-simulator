@@ -37,8 +37,14 @@ export interface HoverScriptOptions {
    * script flies by eye like a pilot would; the firmware only ever gets sticks.
    */
   heightM: () => number;
-  /** When to flip the arm switch, s of simulation time. The firmware must be ready by then. */
+  /** When to flip the arm switch first, s of simulation time. */
   armAtS: number;
+  /**
+   * What the pilot sees: whether the propellers spin. If given and they are still for `SETTLE_S`
+   * after the arm switch went up (the firmware refused to arm), the pilot flips the switch down
+   * for `SETTLE_S` and tries again, as a pilot would. Without it the script assumes arming worked.
+   */
+  propsSpinning?: () => boolean;
   /** Climb to this height, m. Default 3. */
   targetHeightM?: number;
   /** Hold the height for this long once reached, s. Default 10. */
@@ -83,6 +89,9 @@ export class HoverScript implements PilotSource {
   private readonly descent: number;
   private readonly checks: readonly StickCheck[];
   private downSinceS: number | undefined;
+  private retryArmAtS: number | undefined;
+  /** Arm attempts the firmware refused (the propellers did not spin). */
+  armAttempts = 0;
 
   constructor(private readonly o: HoverScriptOptions) {
     this.target = o.targetHeightM ?? 3;
@@ -103,10 +112,17 @@ export class HoverScript implements PilotSource {
     const since = t - (this.phaseStartS[this.phase] ?? 0);
     switch (this.phase) {
       case "wait":
-        if (t >= this.o.armAtS) this.enter("arm", t);
+        if (t >= (this.retryArmAtS ?? this.o.armAtS)) this.enter("arm", t);
         break;
       case "arm":
-        if (since >= SETTLE_S) this.enter("climb", t);
+        if (since < SETTLE_S) break;
+        if (this.o.propsSpinning === undefined || this.o.propsSpinning()) {
+          this.enter("climb", t);
+        } else {
+          this.armAttempts++;
+          this.retryArmAtS = t + SETTLE_S;
+          this.enter("wait", t);
+        }
         break;
       case "climb":
         if (h >= this.target) this.enter("hover", t);

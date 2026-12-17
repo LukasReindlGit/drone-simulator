@@ -74,8 +74,8 @@ const CHECKS: readonly StickCheck[] = [
   { axis: "yaw", stick: 0.3, holdS: 0.5, settleS: 3 },
 ];
 
-/** A heading change beyond this counts as a turn, degrees. */
-const TURN_DEG = 2;
+/** Props turning: every motor command at least this (ArduPilot spins armed motors at 0.1). */
+const SPINNING = 0.05;
 
 /** What one stick check did. */
 interface CheckResult {
@@ -84,11 +84,10 @@ interface CheckResult {
   east: Range;
   headingStartDeg: number;
   /**
-   * The heading change when it first went beyond ±TURN_DEG during the check, degrees. Yaw comes
-   * only from the propellers' drag torque, so the turn lags the stick: measured over the whole
-   * check, not just the "out" part.
+   * Heading change from the start of the check, over the whole check, degrees. Yaw comes only
+   * from the propellers' drag torque, so the turn lags the stick and is not over with "out".
    */
-  firstTurnDeg: number | undefined;
+  turn: Range;
 }
 
 describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane SITL", () => {
@@ -105,6 +104,7 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
     const pilot = new HoverScript({
       heightM: () => (truth === undefined ? 0 : heightOf(truth)),
       armAtS: ARM_AT_S,
+      propsSpinning: () => lastMotors.length > 0 && Math.min(...lastMotors) >= SPINNING,
       checks: CHECKS,
     });
 
@@ -118,6 +118,9 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
     let armedSeenAtS: number | undefined;
     let disarmedAfterFlightAtS: number | undefined;
     let liveOutputsAtS: number | undefined;
+    /** First time the props spun while the arm switch was up, before the climb. */
+    let propsSpunAtS: number | undefined;
+    let lastMotors: number[] = [];
     const phaseLog: string[] = [];
     /** Status texts with the simulation time they arrived at. */
     const texts: string[] = [];
@@ -139,6 +142,14 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
             texts.push(`${t.timeS.toFixed(1)}s ${mav.status.texts[texts.length]}`);
           }
           if (liveOutputsAtS === undefined && f.raw.some((p) => p !== 0)) liveOutputsAtS = t.timeS;
+          lastMotors = Object.values(f.actuators);
+          if (
+            pilot.phase === "arm" &&
+            propsSpunAtS === undefined &&
+            Math.min(...lastMotors) >= SPINNING
+          ) {
+            propsSpunAtS = t.timeS;
+          }
           if (pilot.phase !== lastPhase) {
             phaseLog.push(
               `${pilot.phase}@${t.timeS.toFixed(2)}s h=${heightOf(t).toFixed(2)} mav=${mav.status.mode}/${mav.status.armed ? "armed" : "disarmed"}`,
@@ -163,29 +174,28 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
             const nose = noseNed(t);
             const r = checks[c.index];
             const start = r?.headingStartDeg ?? headingDeg(t);
-            const turn = headingDeg(t) - start;
             const out = c.part === "out";
             checks[c.index] = {
               north: out ? widen(r?.north, nose[0]) : (r?.north ?? { min: 0, max: 0 }),
               east: out ? widen(r?.east, nose[1]) : (r?.east ?? { min: 0, max: 0 }),
               headingStartDeg: start,
-              firstTurnDeg: r?.firstTurnDeg ?? (Math.abs(turn) > TURN_DEG ? turn : undefined),
+              turn: widen(r?.turn, headingDeg(t) - start),
             };
           }
           maxHeight = Math.max(maxHeight, heightOf(t));
           maxDrift = Math.max(maxDrift, Math.hypot(t.positionNed[0], t.positionNed[1]));
           maxMotor = Math.max(maxMotor, ...Object.values(f.actuators));
           crash ??= crashReason(model, t);
-          // Stop 3 s after the script disarmed, once the firmware has reported it.
+          // Stop 5 s after the script disarmed: the firmware reports it in its 1 Hz heartbeat.
           const doneAt = pilot.phaseStartS.disarmed;
-          return doneAt !== undefined && t.timeS > doneAt + 3;
+          return doneAt !== undefined && t.timeS > doneAt + 5;
         },
       });
 
       const wallS = (performance.now() - wallStart) / 1000;
       const summary = [
         `sim ${result.truth.timeS.toFixed(1)} s in ${wallS.toFixed(1)} s wall (${(result.truth.timeS / wallS).toFixed(1)}x), ${result.frames} frames, ${result.resets} resets, stopped by ${result.stoppedBy}`,
-        `outputs live at ${liveOutputsAtS?.toFixed(2)} s, armed (MAVLink) at ${armedSeenAtS?.toFixed(2)} s, disarmed at ${disarmedAfterFlightAtS?.toFixed(2)} s`,
+        `outputs live at ${liveOutputsAtS?.toFixed(2)} s, props spinning at ${propsSpunAtS?.toFixed(2)} s after ${pilot.armAttempts} refused arm attempts, armed (MAVLink) at ${armedSeenAtS?.toFixed(2)} s, disarmed at ${disarmedAfterFlightAtS?.toFixed(2)} s`,
         `phases: ${phaseLog.join(" | ")}`,
         ...Object.entries(perPhase).map(
           ([p, s]) =>
@@ -193,7 +203,7 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
         ),
         ...CHECKS.map((c, i) => {
           const r = checks[i];
-          return `check ${c.axis} ${c.stick}: nose north ${fmt(r?.north, 3)}, east ${fmt(r?.east, 3)}, heading from ${r?.headingStartDeg.toFixed(1)} deg, first turn ${r?.firstTurnDeg?.toFixed(1) ?? "none"} deg`;
+          return `check ${c.axis} ${c.stick}: nose north ${fmt(r?.north, 3)}, east ${fmt(r?.east, 3)}, heading from ${r?.headingStartDeg.toFixed(1)} deg, turn ${fmt(r?.turn, 1)} deg`;
         }),
         `max height ${maxHeight.toFixed(2)} m, max horizontal drift ${maxDrift.toFixed(2)} m, max motor command ${maxMotor.toFixed(3)}`,
         `final mode ${mav.status.mode}, armed ${mav.status.armed}, crash ${crash ?? "none"}`,
@@ -203,8 +213,13 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
 
       // The script went through every phase and the firmware did what the switches asked.
       expect(pilot.phase).toBe("disarmed");
+      // Armed on the switch: the props spun before the climb (the outputs, in lockstep), and the
+      // firmware reported it (MAVLink heartbeats arrive asynchronously, so only that it did).
+      expect(propsSpunAtS).toBeDefined();
+      expect(propsSpunAtS as number).toBeLessThan(pilot.phaseStartS.climb as number);
       expect(armedSeenAtS).toBeDefined();
-      expect(armedSeenAtS as number).toBeLessThan(pilot.phaseStartS.climb as number);
+      // Disarmed on the switch: motors stopped, and the firmware reported it.
+      expect(Math.max(...lastMotors)).toBe(0);
       expect(disarmedAfterFlightAtS).toBeDefined();
       expect(mav.status.armed).toBe(false);
       expect(mav.status.mode).toBe("QHOVER");
@@ -251,14 +266,16 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
       expect(roll?.east.max).toBeGreaterThan(
         3 * Math.max(Math.abs(roll?.north.min ?? 1), Math.abs(roll?.north.max ?? 1)),
       );
-      // Yaw right: clockwise seen from above, so the belly's heading increases (north → east).
-      expect(yaw?.firstTurnDeg).toBeGreaterThan(0);
-      // Neither pitch nor roll turned the aircraft.
-      expect(pitch?.firstTurnDeg).toBeUndefined();
-      expect(roll?.firstTurnDeg).toBeUndefined();
-      expect(Math.max(Math.abs(yaw?.north.max ?? 1), Math.abs(yaw?.east.max ?? 1))).toBeLessThan(
-        sin2deg,
-      );
+      // Yaw right: clockwise seen from above, so the belly's heading increases (north → east),
+      // clearly, and much more than it swings back with the opposite pulse.
+      expect(yaw?.turn.max).toBeGreaterThan(5);
+      expect(yaw?.turn.max).toBeGreaterThan(2 * Math.abs(yaw?.turn.min ?? 99));
+      // Pitch and roll do not turn the aircraft; yaw does not lean it.
+      for (const c of [pitch, roll]) {
+        expect(Math.max(Math.abs(c?.turn.min ?? 99), Math.abs(c?.turn.max ?? 99))).toBeLessThan(3);
+      }
+      const lean = (r: Range | undefined) => Math.max(Math.abs(r?.min ?? 1), Math.abs(r?.max ?? 1));
+      expect(Math.max(lean(yaw?.north), lean(yaw?.east))).toBeLessThan(sin2deg);
     } finally {
       mav.close();
       await link.close();

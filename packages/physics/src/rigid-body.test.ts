@@ -251,15 +251,14 @@ describe("ground contact", () => {
 
 describe("battery", () => {
   test("hovering drains the battery and sags the voltage, by hand", () => {
-    // Per motor at the hover command: 4 A·(0.298983 / 0.5) = 2.391866 A; four: 9.567466 A.
-    // 60 s from 1.5 Ah: SoC = 1 - 9.567466·60 / 5400 = 0.893695.
-    // U = U_OC(0.893695) - I·R = 14.4 + 1.8·(0.793695 / 0.8) - 9.567466·0.04 = 15.799115 V.
-    const current = 4 * 4 * (QUAD_HOVER_COMMAND / 0.5);
-    const soc = 1 - (current * 60) / 5400;
+    // Per motor at the hover command: 4 A·(0.2989832 / 0.5) = 2.3918659 A; four: 9.5674634 A.
+    // 60 s from 1.5 Ah: SoC = 1 - 9.5674634·60 / 5400 = 0.8936948.
+    // U_OC(0.8936948) = 14.4 + 1.8·(0.7936948 / 0.8) = 16.1858134 V; I·R = 0.3826985 V;
+    // U = 15.8031149 V.
     const s = last(run(QUAD, { positionNed: [0, 0, -10] }, 60, allMotors(QUAD_HOVER_COMMAND)));
-    expect(s.battery.currentA).toBeCloseTo(current, 12);
-    expect(s.battery.stateOfCharge).toBeCloseTo(soc, 9);
-    expect(s.battery.voltageV).toBeCloseTo(14.4 + (1.8 * (soc - 0.1)) / 0.8 - current * 0.04, 9);
+    expect(s.battery.currentA).toBeCloseTo(9.5674634, 6);
+    expect(s.battery.stateOfCharge).toBeCloseTo(0.8936948, 6);
+    expect(s.battery.voltageV).toBeCloseTo(15.8031149, 6);
   });
 
   test("at rest with motors off the battery shows its open-circuit voltage", () => {

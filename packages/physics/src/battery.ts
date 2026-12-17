@@ -55,9 +55,11 @@ export function batteryState(
 }
 
 export function checkBattery(battery: BatteryModel, path: string): void {
-  if (!(battery.capacityAh > 0)) throw new RangeError(`${path}.capacityAh: must be positive`);
-  if (!(battery.internalResistanceOhm >= 0)) {
-    throw new RangeError(`${path}.internalResistanceOhm: must not be negative`);
+  if (!(battery.capacityAh > 0 && Number.isFinite(battery.capacityAh))) {
+    throw new RangeError(`${path}.capacityAh: must be positive and finite`);
+  }
+  if (!(battery.internalResistanceOhm >= 0 && Number.isFinite(battery.internalResistanceOhm))) {
+    throw new RangeError(`${path}.internalResistanceOhm: must not be negative or infinite`);
   }
   checkCurve(battery.openCircuitVoltageV, `${path}.openCircuitVoltageV`);
 }

@@ -295,5 +295,13 @@ describe("cgInsideRotors", () => {
       undefined,
     );
     expect(cgInsideRotors(withCg([0, 0, 0], []))).toBe(undefined);
+    // Opposed axes on one line are not parallel thrust either.
+    const opposed = [
+      rotor(0.1, 0.1),
+      rotor(-0.1, -0.1, [-1, 0, 0]),
+      rotor(-0.1, 0.1),
+      rotor(0.1, -0.1),
+    ];
+    expect(cgInsideRotors(withCg([0, 0, 0], opposed))).toBe(undefined);
   });
 });

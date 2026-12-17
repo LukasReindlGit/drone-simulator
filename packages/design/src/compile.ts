@@ -181,13 +181,8 @@ export function cgInsideRotors(model: SimModel): boolean | undefined {
   const [first] = model.rotors;
   if (first === undefined) return undefined;
   const a = first.thrustAxisBody;
-  const parallel = model.rotors.every(
-    (r) =>
-      Math.abs(
-        r.thrustAxisBody[0] * a[0] + r.thrustAxisBody[1] * a[1] + r.thrustAxisBody[2] * a[2],
-      ) >
-      1 - AXIS_TOLERANCE,
-  );
+  // Same direction, not only the same line: opposed rotors do not carry the weight together.
+  const parallel = model.rotors.every((r) => dot(r.thrustAxisBody, a) > 1 - AXIS_TOLERANCE);
   if (!parallel) return undefined;
   // An orthonormal basis (u, v) of the plane normal to a.
   const helper: Vec3 = Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];

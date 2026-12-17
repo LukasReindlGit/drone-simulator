@@ -29,7 +29,8 @@ const propulsionShape = {
     /** [throttle 0..1, static thrust N, current A], ascending throttle. */
     points: z
       .array(z.tuple([z.number().min(0).max(1), z.number().min(0), z.number().min(0)]))
-      .min(2)
+      // One point is allowed: often only the full-throttle value of a test can be trusted.
+      .min(1)
       .refine((p) => p.every((row, i) => i === 0 || row[0] > (p[i - 1]?.[0] ?? 0)), {
         message: "throttle must be strictly ascending",
       }),

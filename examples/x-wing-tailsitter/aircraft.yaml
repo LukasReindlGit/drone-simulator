@@ -34,9 +34,6 @@ parts:
     test:
       cells: 4
       points:
-        - [0.3, 0.4903, 1.4]
-        - [0.5, 0.9807, 3.14]
-        - [0.85, 2.7851, 12.15]
         - [1, 13.4547, 43.54]
   flight_controller: # placeholder, no product
     kind: component

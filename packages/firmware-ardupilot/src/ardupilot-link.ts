@@ -53,7 +53,8 @@ export type Classification =
 /**
  * The lockstep rules (architecture section 4), as a pure function.
  * - Same frame_count from the same sender: SITL re-sent the frame because it got no answer.
- * - frame_count went back, or a different sender repeats or goes back: SITL was restarted.
+ * - frame_count went back, or a packet comes from a different address or port (a new SITL
+ *   process; its first packet seen may carry any frame_count): SITL was restarted.
  * - frame_count went up by more than one: a gap; log it and step once anyway.
  * A restart from the same address and port that lands on exactly the last frame_count cannot be
  * told apart from a re-send; it is answered as one, which only repeats one step of state.
@@ -64,11 +65,11 @@ export function classifyFrame(
   sender: string,
 ): Classification {
   if (last === undefined) return { kind: "new", missedFrames: 0 };
-  if (frameCount > last.frameCount) {
-    return { kind: "new", missedFrames: frameCount - last.frameCount - 1 };
+  if (sender !== last.sender || frameCount < last.frameCount) {
+    return { kind: "reset", previousFrameCount: last.frameCount };
   }
-  if (frameCount === last.frameCount && sender === last.sender) return { kind: "duplicate" };
-  return { kind: "reset", previousFrameCount: last.frameCount };
+  if (frameCount === last.frameCount) return { kind: "duplicate" };
+  return { kind: "new", missedFrames: frameCount - last.frameCount - 1 };
 }
 
 interface Pending {

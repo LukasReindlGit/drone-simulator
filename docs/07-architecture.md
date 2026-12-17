@@ -157,7 +157,7 @@ sequenceDiagram
 Rules for the link:
 
 - **Duplicate `frame_count`:** resend the previous reply and do not step. SITL re-sends when it gets no answer. A duplicate of a frame that has not been answered yet (the session is still stepping it) is dropped.
-- **`frame_count` goes back or restarts:** SITL was restarted. Reset the physics to the spawn state. The link also treats the same `frame_count` from a different address or port as a restart, drops queued frames of the old instance, and drops a reply to a frame that was being stepped when the restart arrived.
+- **`frame_count` goes back or restarts:** SITL was restarted. Reset the physics to the spawn state. The link also treats any packet from a different address or port as a restart, whatever its `frame_count`, drops queued frames of the old instance, and drops a reply to a frame that was being stepped when the restart arrived.
 - **Gap in `frame_count`:** log it and continue. The integration step comes from `frame_rate`, not from the gap.
 - **Timeout:** no new frame for 2 s gives a `timeout` event (section 8). SITL re-sends an unanswered packet after about 1.1 s, so one lost reply recovers well inside that window.
 - **Always send `quaternion`, never Euler `attitude`.** A hovering tailsitter sits at about 90° pitch, which is gimbal lock for Euler angles. When both are sent, ArduPilot uses the quaternion.

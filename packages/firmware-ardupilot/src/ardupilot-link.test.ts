@@ -47,7 +47,7 @@ describe("classifyFrame", () => {
     ["re-send", last, 10, "a:1", { kind: "duplicate" }],
     ["frame count went back", last, 0, "a:1", { kind: "reset", previousFrameCount: 10 }],
     ["same count, new sender", last, 10, "b:2", { kind: "reset", previousFrameCount: 10 }],
-    ["new sender, higher count", last, 12, "b:2", { kind: "new", missedFrames: 1 }],
+    ["new sender, higher count", last, 12, "b:2", { kind: "reset", previousFrameCount: 10 }],
   ] as const)("%s", (_name, l, count, sender, expected) => {
     expect(classifyFrame(l, count, sender)).toEqual(expected);
   });

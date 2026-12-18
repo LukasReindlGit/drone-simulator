@@ -7,7 +7,8 @@
 #
 #   scripts/fly-e2e.sh [--remote] [SCREENSHOT]   SCREENSHOT e.g. docs/img/fly-keyboard.png (relative
 #                                     to the repository); the pilot's view goes next to it as
-#                                     *-pilot.png
+#                                     *-pilot.png, the side view with the flaps moving (#35) as
+#                                     *-flaps.png
 #   --remote                          remote mode (#28): fly.sh --remote under the prefix /sim/ with a
 #                                     random password in a git-ignored file; the browser logs in
 #                                     through the login page first (a wrong password, then the

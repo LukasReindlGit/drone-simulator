@@ -1,7 +1,7 @@
 // The aircraft as Three.js objects, built from its skeleton (the aircraft message), in the toon
 // style of docs/09-art-direction.md: wings as thin outlined slabs between their four corners (the
 // ones on the top side in the accent colour, so the pilot can tell top from bottom), flaps as
-// slightly thicker slabs in a deeper accent shade (shape only, they do not move yet), the
+// slightly thicker slabs in a deeper accent shade that turn about their hinge lines (#35), the
 // aircraft's fuselage (or, without one, a small pod from the nose datum back between the wing
 // roots), and at each motor a nacelle on its thrust axis with a propeller that turns with its
 // command.
@@ -83,6 +83,8 @@ export class AircraftView {
   /** Drawn propeller radius of each motor, m, in the order of the aircraft message's motors. */
   propRadiiM: number[] = [];
   private props: Prop[] = [];
+  /** Each flap's pivot on its hinge line and the hinge axis (unit, render frame), in order. */
+  flaps: { pivot: Group; axis: Vector3 }[] = [];
 
   setAircraft(a: AircraftMessage): void {
     for (const child of [...this.group.children]) {
@@ -90,6 +92,7 @@ export class AircraftView {
       disposeTree(child);
     }
     this.props = [];
+    this.flaps = [];
     const fromCg = (p: V3): V3 => [p[0] - a.cg[0], p[1] - a.cg[1], p[2] - a.cg[2]];
     const rel = (p: V3) => nedToThree(fromCg(p));
     const points: V3[] = [];
@@ -108,7 +111,8 @@ export class AircraftView {
     }
 
     // Flaps: slabs over their wing's trailing edge, a little thicker than the wing so their
-    // outline shows the hinge line, in the flap colour.
+    // outline shows the hinge line, in the flap colour. Each hangs in a pivot on its hinge line
+    // (root_le to tip_le), which `setPose` turns by the flap's angle (#35).
     for (const f of a.flaps ?? []) {
       const corners = [f.root_le, f.root_te, f.tip_te, f.tip_le];
       points.push(...corners.map(fromCg));
@@ -119,7 +123,23 @@ export class AircraftView {
           2
         : Math.hypot(...sub(f.root_le, f.root_te));
       const t = Math.max(0.004, chord * WING_THICKNESS_FRACTION) * FLAP_THICKNESS_FACTOR;
-      this.group.add(outlined(slab(corners.map(rel), t), "aircraftFlap"));
+      const hinge = rel(f.root_le);
+      const pivot = new Group();
+      pivot.position.set(...hinge);
+      pivot.add(
+        outlined(
+          slab(
+            corners.map((c) => sub(rel(c), hinge)),
+            t,
+          ),
+          "aircraftFlap",
+        ),
+      );
+      this.group.add(pivot);
+      // nedToThree is a proper rotation, so a right-handed turn about the body hinge axis is a
+      // right-handed turn about its image.
+      const axis = new Vector3(...nedToThree(sub(f.tip_le, f.root_le))).normalize();
+      this.flaps.push({ pivot, axis });
     }
 
     let radius = Math.max(0.05, ...points.map((p) => Math.hypot(...p)));
@@ -195,11 +215,17 @@ export class AircraftView {
     this.pointsFromCg = points;
   }
 
-  /** Moves the aircraft to the pose and turns each propeller by its command over `dtS`. */
+  /**
+   * Moves the aircraft to the pose, turns each flap about its hinge to its angle and each
+   * propeller by its command over `dtS`.
+   */
   setPose(pose: Pose, dtS = 0): void {
     this.group.position.set(...nedToThree(pose.posNed));
     const [x, y, z, w] = nedToThreeQuat(pose.qNedFrd);
     this.group.quaternion.set(x, y, z, w);
+    this.flaps.forEach((f, i) => {
+      f.pivot.quaternion.setFromAxisAngle(f.axis, pose.flaps?.[i] ?? 0);
+    });
     this.props.forEach((p, i) => {
       const command = Math.min(1, Math.max(0, pose.motors[i] ?? 0));
       p.angle = (p.angle + command * PROP_TURNS_AT_FULL * 2 * Math.PI * dtS) % (2 * Math.PI);

@@ -76,6 +76,11 @@ describe("protocol v1", () => {
     expect(parseMessage(encodeMessage(reset))).toEqual(reset);
   });
 
+  test("the flaps' commands and angles (#35) survive encode and parse", () => {
+    const state = { ...STATE, flap_commands: [0.5, -1, 0, 0.25], flap_angles: [0.2, -0.4, 0, 0.1] };
+    expect(parseMessage(encodeMessage(state as Message))).toEqual(state);
+  });
+
   test("an aircraft's fuselage and flaps (#34) survive encode and parse; both are optional", () => {
     const flap: FlapShape = {
       id: "flap_1",
@@ -139,6 +144,8 @@ describe("protocol v1", () => {
     ["a fractional mode", JSON.stringify({ ...PILOT, buttons: { arm: true, mode: 0.5 } })],
     ["an unknown session state", JSON.stringify({ ...SESSION, state: "sleeping" })],
     ["a short velocity", JSON.stringify({ ...STATE, vel_ned: [1, 2] })],
+    ["flap angles that are not a list", JSON.stringify({ ...STATE, flap_angles: 0.2 })],
+    ["a string flap command", JSON.stringify({ ...STATE, flap_commands: ["up"] })],
     ["a readiness that is not a boolean", JSON.stringify({ ...SESSION, ready_to_arm: "yes" })],
     ["a status text that is not a string", JSON.stringify({ ...SESSION, text: 3 })],
     [

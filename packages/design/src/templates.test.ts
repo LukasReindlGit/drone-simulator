@@ -23,7 +23,8 @@ describe("x-wing-tailsitter", () => {
       [-r, r, -1],
       [r, -r, -1],
     ] as const;
-    const { slots } = expand();
+    const slots = expand().slots.filter((s) => s.kind === "motor");
+    expect(expand().slots).toHaveLength(4);
     expect(slots.map((s) => s.id)).toEqual(["motor_1", "motor_2", "motor_3", "motor_4"]);
     expect(slots.map((s) => s.actuatorId)).toEqual(["motor1", "motor2", "motor3", "motor4"]);
     slots.forEach((slot, i) => {
@@ -159,6 +160,24 @@ describe("x-tail-tailsitter", () => {
     close(f?.rootTrailingEdge, [-0.5, -0.05 * s, -0.05 * s]);
     close(f?.tipLeadingEdge, [-0.47, -0.15 * s, -0.15 * s]);
     close(f?.tipTrailingEdge, [-0.5, -0.15 * s, -0.15 * s]);
+    expect(flaps?.map((x) => [x.actuatorId, x.chordFraction])).toEqual([
+      ["flap1", 0.5],
+      ["flap2", 0.5],
+      ["flap3", 0.5],
+      ["flap4", 0.5],
+    ]);
+  });
+
+  test("a flap slot per flap, its servo at the middle of the hinge line (#35)", () => {
+    const flapSlots = expandX().slots.filter((x) => x.kind === "flap");
+    expect(flapSlots.map((x) => [x.id, x.flapId, x.actuatorId])).toEqual([
+      ["flap_1", "flap_1", "flap1"],
+      ["flap_2", "flap_2", "flap2"],
+      ["flap_3", "flap_3", "flap3"],
+      ["flap_4", "flap_4", "flap4"],
+    ]);
+    // Hinge at x = -0.47 from r = 0.05 to 0.15: the middle at r = 0.1, arm 3 (y < 0, z > 0).
+    close(flapSlots[2]?.positionBody, [-0.47, -0.1 * s, 0.1 * s]);
   });
 
   test("a motor at each tail tip, thrusting along the nose, numbered like ArduPilot's quad X", () => {
@@ -169,7 +188,7 @@ describe("x-tail-tailsitter", () => {
       [-r, r, -1],
       [r, -r, -1],
     ] as const;
-    const { slots } = expandX();
+    const slots = expandX().slots.filter((x) => x.kind === "motor");
     expect(slots.map((x) => x.actuatorId)).toEqual(["motor1", "motor2", "motor3", "motor4"]);
     slots.forEach((slot, i) => {
       const [y, z, spin] = expected[i] ?? [0, 0, 0];

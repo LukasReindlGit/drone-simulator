@@ -58,6 +58,11 @@ describe("parseAircraft", () => {
     expect(parseAircraft(serializeAircraft(aircraft))).toEqual(aircraft);
   });
 
+  test("a slot mount may carry deflection limits (#35)", () => {
+    const text = VALID.replace("slot: fc_1", "slot: fc_1, deflection_deg: [-15, 25]");
+    expect(parseAircraft(text).mounts[1]?.deflection_deg).toEqual([-15, 25]);
+  });
+
   test("refuses to serialize an invalid aircraft", () => {
     const aircraft = { ...parseAircraft(VALID), name: "" } as Aircraft;
     expect(() => serializeAircraft(aircraft)).toThrow(AircraftFileError);
@@ -81,6 +86,30 @@ describe("invalid files", () => {
       "slot: fc_1",
       "slot: fc_1, rotation_deg: [0, 0, 0]",
       "mounts[1].rotation_deg",
+    ],
+    [
+      "deflection limits on a free mount",
+      "rotation_deg: [0, 0, 0] }",
+      "rotation_deg: [0, 0, 0], deflection_deg: [-20, 20] }",
+      "mounts[0].deflection_deg",
+    ],
+    [
+      "a positive lower deflection limit",
+      "slot: fc_1",
+      "slot: fc_1, deflection_deg: [5, 20]",
+      "mounts[1].deflection_deg[0]",
+    ],
+    [
+      "a negative upper deflection limit",
+      "slot: fc_1",
+      "slot: fc_1, deflection_deg: [-20, -5]",
+      "mounts[1].deflection_deg[1]",
+    ],
+    [
+      "one deflection limit",
+      "slot: fc_1",
+      "slot: fc_1, deflection_deg: [-20]",
+      "mounts[1].deflection_deg",
     ],
     ["another format", "drone-sim/aircraft", "drone-sim/boat", "format"],
     ["a text version", "version: 1", "version: one", "version"],

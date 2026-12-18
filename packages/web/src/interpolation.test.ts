@@ -45,6 +45,15 @@ describe("interpolate", () => {
     expect(interpolate(a, b, 7).posNed).toEqual([2, 4, -6]);
     expect(interpolate(a, b, -1).posNed).toEqual([0, 0, 0]);
   });
+
+  test("interpolates the flap angles (#35); none without them", () => {
+    const a = { ...snap(0, [0, 0, 0]), flap_angles: [0, -0.4] };
+    const b = { ...snap(1, [0, 0, 0]), flap_angles: [0.2, 0] };
+    const p = interpolate(a, b, 0.25);
+    expect(p.flaps?.[0]).toBeCloseTo(0.05, 12);
+    expect(p.flaps?.[1]).toBeCloseTo(-0.3, 12);
+    expect(interpolate(snap(0, [0, 0, 0]), snap(1, [0, 0, 0]), 0.5).flaps).toEqual([]);
+  });
 });
 
 describe("SnapshotBuffer", () => {

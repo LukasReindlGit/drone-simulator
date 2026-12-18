@@ -97,15 +97,45 @@ describe("AircraftView", () => {
   test("draws each flap in the flap colour, and none without flaps", () => {
     const view = new AircraftView();
     view.setAircraft(MESSAGE);
-    expect(meshesIn(view, "aircraftFlap")).toHaveLength(1);
+    const flapColor = new Color(PALETTE.aircraftFlap);
+    const flapMeshes = view.flaps.flatMap((f) =>
+      f.pivot.children.filter(
+        (o): o is Mesh =>
+          o instanceof Mesh && (o.material as MeshToonMaterial).color.equals(flapColor),
+      ),
+    );
+    expect(flapMeshes).toHaveLength(1);
     const { flaps: _, fuselage: __, ...bare } = MESSAGE;
     view.setAircraft(bare);
-    expect(meshesIn(view, "aircraftFlap")).toHaveLength(0);
+    expect(view.flaps).toHaveLength(0);
     // Without a fuselage, the small pod from the nose datum to the wing root's trailing edge.
     const pod = view.group.children.find(
       (o): o is Mesh => o instanceof Mesh && o.geometry instanceof CapsuleGeometry,
     );
     const box = new Box3().setFromBufferAttribute(pod?.geometry.getAttribute("position") as never);
     expect(box.getSize(box.min.clone()).z).toBeCloseTo(0.5, 6);
+  });
+
+  test("a flap turns about its hinge line by the pose's angle (#35)", () => {
+    const view = new AircraftView();
+    view.setAircraft(MESSAGE);
+    const box = () => {
+      view.group.updateMatrixWorld(true);
+      return new Box3().setFromObject(view.flaps[0]?.pivot.children[0] as Mesh);
+    };
+    view.setPose({ posNed: [0, 0, 0], qNedFrd: [1, 0, 0, 0], motors: [] });
+    const neutral = box();
+    // The pivot sits on the hinge's root: body [-0.47, 0.035, 0.035] from the CG at x = -0.25,
+    // in render axes (x = East = body y, y = Up = -body z, z = South = -body x).
+    const p = view.flaps[0]?.pivot.position;
+    expect([p?.x, p?.y, p?.z].map((v) => Number(v?.toFixed(9)))).toEqual([0.035, -0.035, 0.22]);
+    // Hinge from root to tip along body (0, 1, 1)/√2; +0.5 rad is right-handed about it: the
+    // trailing edge (body -x of the hinge) moves along ĥ × (-x̂) = (0, -1, 1)/√2, i.e. towards
+    // body +z, which is render -y (down).
+    view.setPose({ posNed: [0, 0, 0], qNedFrd: [1, 0, 0, 0], motors: [], flaps: [0.5] });
+    expect(box().min.y).toBeLessThan(neutral.min.y - 0.005);
+    // Back to neutral.
+    view.setPose({ posNed: [0, 0, 0], qNedFrd: [1, 0, 0, 0], motors: [], flaps: [0] });
+    expect(box().min.y).toBeCloseTo(neutral.min.y, 9);
   });
 });

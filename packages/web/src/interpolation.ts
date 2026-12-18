@@ -7,6 +7,8 @@ export interface Pose {
   /** [w, x, y, z]. */
   qNedFrd: [number, number, number, number];
   motors: number[];
+  /** Flap angles, rad, in the order of the aircraft message's flaps (#35); missing: neutral. */
+  flaps?: number[];
 }
 
 /** Shortest-path spherical interpolation of unit quaternions [w, x, y, z]. */
@@ -53,6 +55,7 @@ export function interpolate(a: StateMessage, b: StateMessage, alpha: number): Po
     ],
     qNedFrd: slerp(a.q_ned_frd, b.q_ned_frd, t),
     motors: b.motors.map((m, i) => lerp(a.motors[i] ?? m, m)),
+    flaps: (b.flap_angles ?? []).map((f, i) => lerp(a.flap_angles?.[i] ?? f, f)),
   };
 }
 

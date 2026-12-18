@@ -50,8 +50,16 @@ export interface Wrench {
 export interface ForceSource {
   /** Named in a `PhysicsInvalidError` when this source produces a non-finite value. */
   readonly name: string;
-  /** `motorCommands` holds one command 0..1 per rotor of the model, in model order. */
-  wrench(state: BodyState, motorCommands: readonly number[], env: Environment): Wrench;
+  /**
+   * `motorCommands` holds one command 0..1 per rotor of the model, in model order; `flapsRad` the
+   * deflection of each flap of the model (#35), in model order, rad (missing: neutral).
+   */
+  wrench(
+    state: BodyState,
+    motorCommands: readonly number[],
+    env: Environment,
+    flapsRad?: readonly number[],
+  ): Wrench;
 }
 
 /**

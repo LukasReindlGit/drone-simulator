@@ -39,32 +39,35 @@ describe("examples/x-tail-tailsitter (the default example)", () => {
     const { model, warnings } = compileExampleAircraft();
     expect(() => checkSimModel(model)).not.toThrow();
     expect(() => checkQuadXTailsitter(model)).not.toThrow();
-    // Parts and the hand-entered structure: 0.202 + 0.02 + 4 · 0.0164 + 0.71 = 0.9976 kg; the
-    // motors at the tail tips' leading edge, x = -0.45 + 0.06 = -0.39:
-    // x = (0.202 · -0.17 + 0.02 · -0.26 + 0.0656 · -0.39 + 0.71 · -0.267) / 0.9976
-    //   = -0.254694 / 0.9976 = -0.2553067.
-    expect(model.massKg).toBeCloseTo(0.9976, 12);
-    expect(model.cgBody[0]).toBeCloseTo(-0.2553067, 6);
+    // Parts and the hand-entered structure: 0.202 + 0.02 + 4 · 0.0164 + 4 · 0.005 + 0.71
+    // = 1.0176 kg; the motors at the tail tips' leading edge, x = -0.45 + 0.06 = -0.39, the flap
+    // servos (#35) on the hinge line, x = -0.45 + 0.35 · 0.06 = -0.429:
+    // x = (0.202 · -0.17 + 0.02 · -0.26 + 0.0656 · -0.39 + 0.02 · -0.429 + 0.71 · -0.267) / 1.0176
+    //   = -0.263274 / 1.0176 = -0.2587205.
+    expect(model.massKg).toBeCloseTo(1.0176, 12);
+    expect(model.cgBody[0]).toBeCloseTo(-0.2587205, 6);
     expect(model.cgBody[1]).toBeCloseTo(0, 12);
     expect(model.cgBody[2]).toBeCloseTo(0, 12);
-    // No warning: thrust-to-weight 4 · 8.7282 / (0.9976 · 9.80665) = 3.57, CG on the centreline
+    // Four flaps, each with its servo.
+    expect(model.flaps?.map((f) => f.actuatorId)).toEqual(["flap1", "flap2", "flap3", "flap4"]);
+    // No warning: thrust-to-weight 4 · 8.7282 / (1.0176 · 9.80665) = 3.50, CG on the centreline
     // inside the rotors, the test on the battery's 4 cells and up to full throttle.
     expect(warnings).toEqual([]);
   });
 
   test("hovers inside the measured thrust table, and the profile accepts it", () => {
     const { model } = compileExampleAircraft();
-    // Per rotor 0.9976 · 9.80665 / 4 = 2.445779 N, below the first published row (0.5,
-    // 2.7569 N), on the line from (0, 0): c = 0.5 · 2.445779 / 2.7569 = 0.443574.
-    expect(hoverCommand(model)).toBeCloseTo(0.443574, 5);
-    // SPIN_MIN: 0.2003 of the weight, on the same line: 0.2003 · 0.443574 = 0.088848 → 0.089.
-    expect(motorModel(model).spinMin).toBe(0.089);
+    // Per rotor 1.0176 · 9.80665 / 4 = 2.494812 N, below the first published row (0.5,
+    // 2.7569 N), on the line from (0, 0): c = 0.5 · 2.494812 / 2.7569 = 0.452467.
+    expect(hoverCommand(model)).toBeCloseTo(0.452467, 5);
+    // SPIN_MIN: 0.2003 of the weight, on the same line: 0.2003 · 0.452467 = 0.090629 → 0.091.
+    expect(motorModel(model).spinMin).toBe(0.091);
     expect(() => COPTER_TAILSITTER.params(model)).not.toThrow();
   });
 
   test("rest height: the CG above the tail tips", () => {
-    // Tail tips' trailing edges at -0.45 m, CG at -0.2553067 m.
-    expect(tailsitterRestHeightM(compileExampleAircraft().model)).toBeCloseTo(0.1946933, 6);
+    // Tail tips' trailing edges at -0.45 m, CG at -0.2587205 m.
+    expect(tailsitterRestHeightM(compileExampleAircraft().model)).toBeCloseTo(0.1912795, 6);
   });
 
   test("stands upright on its tail tips at the spawn point with the motors off", () => {
@@ -75,8 +78,8 @@ describe("examples/x-tail-tailsitter (the default example)", () => {
       t = physics.step(1 / 1200, {}, STANDARD_ENVIRONMENT);
       expect(crashReason(model, t)).toBeUndefined();
     }
-    // Four springs carry the weight: 0.9976 · 9.80665 / 4 / 2000 N/m = 1.223 mm of compression.
-    expect(t.positionNed[2]).toBeCloseTo(-tailsitterRestHeightM(model) + 0.001223, 5);
+    // Four springs carry the weight: 1.0176 · 9.80665 / 4 / 2000 N/m = 1.247 mm of compression.
+    expect(t.positionNed[2]).toBeCloseTo(-tailsitterRestHeightM(model) + 0.001247, 5);
     expect(rotate(t.attitudeNedFrd, [1, 0, 0])[2]).toBeCloseTo(-1, 9);
     expect(Math.hypot(...t.velocityNed)).toBeLessThan(1e-6);
   });

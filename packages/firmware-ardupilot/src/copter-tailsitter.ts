@@ -1,5 +1,6 @@
 // FirmwareProfile for a quad "copter motor only" tailsitter on ArduPlane (QuadPlane), Plane-4.7.3.
-// Four motors in an X, no control surfaces: the motors control the aircraft in every flight phase.
+// Four motors in an X control the aircraft in every flight phase; an aircraft with flaps on an X
+// tail (#35) also gets them as control surfaces (x-tail-flaps.ts).
 // Parameter names and values were read in the pinned release's source (docker/sitl), see the
 // comments at each one. docs/07-architecture.md sections 3, 4 and 5.
 import { interpolate, type SimModel, STANDARD_GRAVITY_MPS2, type Vec3 } from "@drone-sim/physics";
@@ -7,6 +8,13 @@ import type { PilotInput } from "@drone-sim/protocol";
 import type { RcChannels } from "./link.js";
 import type { OutputMap } from "./outputs.js";
 import type { ParamSet } from "./params.js";
+import {
+  checkXTailFlaps,
+  flapTorquePerOutput,
+  SERVO_FUNCTION,
+  X_TAIL_FLAPS,
+  X_TAIL_MIXING,
+} from "./x-tail-flaps.js";
 
 /** Turns an aircraft into what one firmware needs (architecture section 3). */
 export interface FirmwareProfile {
@@ -298,9 +306,11 @@ const SLOPE_STEP = 0.02;
  * with xᵢ, yᵢ the rotor's position from the CG in the copter frame (`bodyToCopterFrame`), Tᵢ its
  * thrust and Qᵢ its propeller torque, both over the thrust demand t (Euler's rotation equation
  * about one principal axis, I·α = τ). The copter frame's roll, pitch and yaw axes are body z, y
- * and -x, so I_roll = I_zz, I_pitch = I_yy, I_yaw = I_xx. Named approximations: products of
- * inertia are left out (zero for a symmetric airframe), every motor sits at the common hover
- * command, and the firmware's air density compensation is taken as 1.
+ * and -x, so I_roll = I_zz, I_pitch = I_yy, I_yaw = I_xx. An aircraft with X-tail flaps (#35)
+ * adds their moment per unit of output at hover, in the slipstream of the motors at the hover
+ * command (`flapTorquePerOutput`, x-tail-flaps.ts). Named approximations: products of inertia are
+ * left out (zero for a symmetric airframe), every motor sits at the common hover command, and the
+ * firmware's air density compensation is taken as 1.
  */
 export function controlAuthority(
   model: SimModel,
@@ -326,6 +336,12 @@ export function controlAuthority(
     torque.pitch += MIXER_FACTOR * Math.abs(x) * dT;
     torque.yaw += MIXER_FACTOR * slope(r.torqueCurveNm);
   }
+  // The flaps (#35): the same rate controller output also moves them, and at hover they sit in
+  // the propellers' slipstream.
+  const flaps = flapTorquePerOutput(model, hoverCommand(model, gravityMps2));
+  torque.roll += flaps.roll;
+  torque.pitch += flaps.pitch;
+  torque.yaw += flaps.yaw;
   const inertia = model.inertiaBody;
   return {
     roll: torque.roll / inertia[2][2],
@@ -388,6 +404,38 @@ export function rateGains(
   return { roll: scaled("roll"), pitch: scaled("pitch"), yaw: scaled("yaw") };
 }
 
+/** Servo PWM of the flaps: SERVOn_MIN, _TRIM, _MAX, symmetric about trim. */
+const FLAP_PWM = { min: 1000, trim: 1500, max: 2000 } as const;
+
+/**
+ * The flap outputs (#35): SERVO1..4 drive flap1..4 through ArduPlane's differential spoiler
+ * functions with the reversals of `X_TAIL_FLAPS`, and the mixer parameters of `X_TAIL_MIXING`
+ * written out (DSPOILER_OPTS 3, DSPOILER_AILMTCH 100, DSPOILR_RUD_RATE 100, no crow flaps,
+ * MIXING_GAIN 0.5, MIXING_OFFSET 0: the firmware's defaults, which the authority and the tests
+ * assume). Without flaps SERVO1..4 have no function, as before.
+ */
+function flapParams(model: SimModel): [string, number][] {
+  if ((model.flaps ?? []).length === 0) {
+    return [1, 2, 3, 4].map((ch): [string, number] => [`SERVO${ch}_FUNCTION`, 0]);
+  }
+  return [
+    ...X_TAIL_FLAPS.flatMap((x): [string, number][] => [
+      [`SERVO${x.channel}_FUNCTION`, SERVO_FUNCTION[x.fn]],
+      [`SERVO${x.channel}_REVERSED`, x.reversed ? 1 : 0],
+      [`SERVO${x.channel}_MIN`, FLAP_PWM.min],
+      [`SERVO${x.channel}_TRIM`, FLAP_PWM.trim],
+      [`SERVO${x.channel}_MAX`, FLAP_PWM.max],
+    ]),
+    ["DSPOILER_OPTS", 3],
+    ["DSPOILER_AILMTCH", 100],
+    ["DSPOILR_RUD_RATE", X_TAIL_MIXING.rudderRate * 100],
+    ["DSPOILER_CROW_W1", 0],
+    ["DSPOILER_CROW_W2", 0],
+    ["MIXING_GAIN", X_TAIL_MIXING.mixingGain],
+    ["MIXING_OFFSET", 0],
+  ];
+}
+
 /**
  * The parameters, in groups. Values not listed keep the firmware's defaults of the pinned release.
  * Every value is either required by the frame or chosen to match the physics model; the comments
@@ -409,7 +457,10 @@ function tailsitterParams(model: SimModel): [string, number][] {
     ["Q_FRAME_CLASS", 1],
     ["Q_FRAME_TYPE", 1],
     // Tailsitter, "Enable Always": copter motors only, Q-assist forced on, arming only in Q modes
-    // (Tailsitter::setup, tailsitter.cpp).
+    // (Tailsitter::setup, tailsitter.cpp). Kept with flaps (#35): in the VTOL modes the firmware
+    // drives the control surfaces from the copter controller either way (Tailsitter::output);
+    // what changes between 1 and 2 is fixed-wing flight, which is out of scope until the
+    // transition work.
     ["Q_TAILSIT_ENABLE", 2],
     // Motors that stay active in fixed-wing flight: all four (bitmask), there is nothing else.
     ["Q_TAILSIT_MOTMX", 15],
@@ -417,11 +468,9 @@ function tailsitterParams(model: SimModel): [string, number][] {
     // SIM_RATE_HZ 1200 (the SITL default) gives exactly four physics steps per loop.
     ["SCHED_LOOP_RATE", 300],
     ["SIM_RATE_HZ", 1200],
-    // Outputs: no control surfaces, no forward motor. Motors on SERVO5..8.
-    ["SERVO1_FUNCTION", 0],
-    ["SERVO2_FUNCTION", 0],
-    ["SERVO3_FUNCTION", 0],
-    ["SERVO4_FUNCTION", 0],
+    // Outputs: no forward motor. Motors on SERVO5..8; the X tail's flaps on SERVO1..4 when the
+    // aircraft has them (`flapParams`), else nothing there.
+    ...flapParams(model),
     ...MOTOR_CHANNELS.map((ch, i): [string, number] => [`SERVO${ch}_FUNCTION`, 33 + i]),
     // Motor PWM range; the output map scales the same range to the command 0..1.
     ["Q_M_PWM_TYPE", 0],
@@ -484,18 +533,32 @@ export const COPTER_TAILSITTER: FirmwareProfile = {
 
   params(model) {
     checkQuadXTailsitter(model);
+    checkXTailFlaps(model);
     return new Map(tailsitterParams(model));
   },
 
   outputs(model) {
     checkQuadXTailsitter(model);
-    return QUAD_X_MOTORS.map((m, i) => ({
+    checkXTailFlaps(model);
+    const motors: OutputMap = QUAD_X_MOTORS.map((m, i) => ({
       channel: MOTOR_CHANNELS[i] as number,
       actuator: m.actuator,
       kind: "motor" as const,
       pwmMinUs: PWM_MIN_US,
       pwmMaxUs: PWM_MAX_US,
     }));
+    if ((model.flaps ?? []).length === 0) return motors;
+    return [
+      ...X_TAIL_FLAPS.map((x) => ({
+        channel: x.channel,
+        actuator: x.actuator,
+        kind: "servo" as const,
+        pwmMinUs: FLAP_PWM.min,
+        pwmTrimUs: FLAP_PWM.trim,
+        pwmMaxUs: FLAP_PWM.max,
+      })),
+      ...motors,
+    ];
   },
 
   /**

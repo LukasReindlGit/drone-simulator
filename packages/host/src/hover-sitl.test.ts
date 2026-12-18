@@ -150,6 +150,8 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
     /** First time the props spun while the arm switch was up, before the climb. */
     let propsSpunAtS: number | undefined;
     let lastMotors: number[] = [];
+    /** The largest flap deflection the servos reached, degrees (#35). */
+    let maxFlapDeg = 0;
     const phaseLog: string[] = [];
     /** Status texts with the simulation time they arrived at. */
     const texts: string[] = [];
@@ -171,7 +173,11 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
             texts.push(`${t.timeS.toFixed(1)}s ${mav.status.texts[texts.length]}`);
           }
           if (liveOutputsAtS === undefined && f.raw.some((p) => p !== 0)) liveOutputsAtS = t.timeS;
-          lastMotors = Object.values(f.actuators);
+          // The motors only: the flaps' commands (#35) are -1..1 around neutral.
+          lastMotors = model.rotors.map((r) => f.actuators[r.actuatorId] ?? 0);
+          for (const a of t.flapDeflectionsRad ?? []) {
+            maxFlapDeg = Math.max(maxFlapDeg, (Math.abs(a) * 180) / Math.PI);
+          }
           if (
             pilot.phase === "arm" &&
             propsSpunAtS === undefined &&
@@ -213,7 +219,7 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
           }
           maxHeight = Math.max(maxHeight, heightOf(t));
           maxDrift = Math.max(maxDrift, Math.hypot(t.positionNed[0], t.positionNed[1]));
-          maxMotor = Math.max(maxMotor, ...Object.values(f.actuators));
+          maxMotor = Math.max(maxMotor, ...lastMotors);
           crash ??= crashReason(model, t);
           // Stop 5 s after the script disarmed: the firmware reports it in its 1 Hz heartbeat.
           const doneAt = pilot.phaseStartS.disarmed;
@@ -235,7 +241,7 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
           const r = checks[i];
           return `check ${c.axis} ${c.stick}: nose north ${fmt(r?.north, 3)}, east ${fmt(r?.east, 3)}, heading from ${r?.headingStartDeg.toFixed(1)} deg, turn ${fmt(r?.turn, 1)} deg`;
         }),
-        `max height ${maxHeight.toFixed(2)} m, max horizontal drift ${maxDrift.toFixed(2)} m, max motor command ${maxMotor.toFixed(3)}`,
+        `max height ${maxHeight.toFixed(2)} m, max horizontal drift ${maxDrift.toFixed(2)} m, max motor command ${maxMotor.toFixed(3)}, max flap deflection ${maxFlapDeg.toFixed(2)} deg`,
         `final mode ${mav.status.mode}, armed ${mav.status.armed}, crash ${crash ?? "none"}`,
         `status texts: ${texts.join(" / ")}`,
       ];

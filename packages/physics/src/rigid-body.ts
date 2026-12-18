@@ -1,9 +1,10 @@
 // The rigid body: a 6-DoF body under the force sources, integrated with classical RK4.
 // Deterministic: no I/O, no wall clock, no randomness. The same calls give bit-identical states.
-import type { ActuatorId, AeroModel, Mat3, SimModel, Vec3 } from "@drone-sim/design";
+import type { ActuatorId, AeroModel, Mat3, SimModel, Vec3, WashedArea } from "@drone-sim/design";
 import { aeroSource } from "./aero.js";
 import { type BatteryState, batteryState, checkBattery, drain } from "./battery.js";
 import { checkCurve, interpolate } from "./curve.js";
+import { commandedDeflectionRad, flapSource, servoStep } from "./flap.js";
 import {
   type BodyState,
   contactSource,
@@ -46,6 +47,11 @@ export interface TruthState {
   /** rad/s, FRD. */
   angularRateFrd: Vec3;
   battery: BatteryState;
+  /**
+   * Deflection of each flap of the model (#35), in model order, rad: where its servo has moved
+   * it. Left out by producers that have no flaps to report.
+   */
+  flapDeflectionsRad?: readonly number[];
 }
 
 /** Where a run starts. Missing fields: at the origin, level, at rest, battery full, time 0. */
@@ -92,6 +98,8 @@ export class RigidBodyPhysics implements Physics {
   private body: BodyState | undefined;
   private timeS = 0;
   private stateOfCharge = 1;
+  /** Where the servos have moved the flaps, rad, in model order; held over a step. */
+  private flapsRad: number[];
 
   constructor(private readonly model: SimModel) {
     checkSimModel(model);
@@ -102,7 +110,11 @@ export class RigidBodyPhysics implements Physics {
       ...model.rotors.map((r, i) => rotorSource(r, i, model.cgBody)),
       ...model.contacts.map((c, i) => contactSource(c, i, model.cgBody)),
       ...(model.aero === undefined ? [] : [aeroSource(model.aero, model.rotors, model.cgBody)]),
+      ...(model.flaps === undefined || model.flaps.length === 0
+        ? []
+        : [flapSource(model.flaps, model.rotors, model.cgBody)]),
     ];
+    this.flapsRad = (model.flaps ?? []).map(() => 0);
   }
 
   reset(initial: InitialState, env: Environment): TruthState {
@@ -118,6 +130,8 @@ export class RigidBodyPhysics implements Physics {
     this.body = body;
     this.timeS = initial.timeS ?? 0;
     this.stateOfCharge = soc;
+    // Flaps start at neutral.
+    this.flapsRad = (this.model.flaps ?? []).map(() => 0);
     const off = this.model.rotors.map(() => 0);
     return this.truth(body, off, env, 0);
   }
@@ -127,6 +141,9 @@ export class RigidBodyPhysics implements Physics {
     if (s0 === undefined) throw new Error("reset() before step()");
     if (!(dtS > 0 && Number.isFinite(dtS))) throw new RangeError("dtS must be positive and finite");
     const motors = this.motorCommands(cmd);
+    // The servos move first; the flaps then hold their new deflection over the step (named
+    // approximation: a zero-order hold, as for the commands, at most one step's travel early).
+    this.flapsRad = this.moveFlaps(cmd, dtS);
     const currentA = this.model.rotors.reduce(
       (sum, r, i) => sum + interpolate(r.currentCurveA, motors[i] ?? 0),
       0,
@@ -146,6 +163,19 @@ export class RigidBodyPhysics implements Physics {
     this.timeS += dtS;
     this.stateOfCharge = drain(this.model.battery, this.stateOfCharge, currentA, dtS);
     return this.truth(body, motors, env, currentA);
+  }
+
+  /**
+   * Each flap's servo over one step towards its commanded deflection (`commandedDeflectionRad`,
+   * `servoStep`). A missing command is neutral. Named approximation: the servos draw no current
+   * from the battery and keep working when it is empty (a receiver's own supply).
+   */
+  private moveFlaps(cmd: ActuatorCommands, dtS: number): number[] {
+    return (this.model.flaps ?? []).map((f, i) => {
+      const c = cmd[f.actuatorId] ?? 0;
+      if (!Number.isFinite(c)) throw new RangeError(`command ${f.actuatorId} is not finite`);
+      return servoStep(this.flapsRad[i] ?? 0, commandedDeflectionRad(c, f), f.rateRadPerS, dtS);
+    });
   }
 
   /** One command 0..1 per rotor. A missing command is 0; an empty battery stops every motor. */
@@ -172,6 +202,7 @@ export class RigidBodyPhysics implements Physics {
       attitudeNedFrd: body.attitudeNedFrd,
       angularRateFrd: body.angularRateFrd,
       battery: batteryState(this.model.battery, this.stateOfCharge, currentA),
+      flapDeflectionsRad: [...this.flapsRad],
     };
   }
 
@@ -186,7 +217,7 @@ export class RigidBodyPhysics implements Physics {
     let force: Vec3 = ZERO3;
     let moment: Vec3 = ZERO3;
     for (const source of this.sources) {
-      const w = source.wrench(s, motors, env);
+      const w = source.wrench(s, motors, env, this.flapsRad);
       if (!isFiniteVec(w.forceNed) || !isFiniteVec(w.momentFrd)) {
         throw new PhysicsInvalidError(`${source.name} produced a non-finite value`, source.name);
       }
@@ -291,6 +322,67 @@ export function checkSimModel(m: SimModel): void {
   });
   checkBattery(m.battery, "battery");
   if (m.aero !== undefined) checkAero(m.aero, m.rotors.length, (i) => m.rotors[i]?.propDiameterM);
+  const propDiameter = (i: number) => m.rotors[i]?.propDiameterM;
+  const ids = new Set(m.rotors.map((r) => r.actuatorId));
+  (m.flaps ?? []).forEach((f, i) => {
+    const path = `flaps[${i}]`;
+    if (ids.has(f.actuatorId)) throw new RangeError(`${path}.actuatorId: used twice`);
+    ids.add(f.actuatorId);
+    for (const key of ["hingeAxisBody", "chordAxisBody"] as const) {
+      if (!(Math.abs(norm(f[key]) - 1) <= UNIT_TOLERANCE)) {
+        throw new RangeError(`${path}.${key}: must be a unit vector`);
+      }
+    }
+    if (norm(cross(f.hingeAxisBody, f.chordAxisBody)) < 1e-6) {
+      throw new RangeError(`${path}.chordAxisBody: must not lie along the hinge`);
+    }
+    if (!isFiniteVec(f.forcePointBody)) throw new RangeError(`${path}.forcePointBody: not finite`);
+    for (const key of ["panelAreaM2", "panelChordM", "aspectRatio", "rateRadPerS"] as const) {
+      if (!(f[key] > 0 && Number.isFinite(f[key]))) {
+        throw new RangeError(`${path}.${key}: must be positive and finite`);
+      }
+    }
+    if (!(f.chordFraction > 0 && f.chordFraction <= 1)) {
+      throw new RangeError(`${path}.chordFraction: must be within 0..1`);
+    }
+    if (!(f.minDeflectionRad < 0 && f.minDeflectionRad > -Math.PI / 2)) {
+      throw new RangeError(`${path}.minDeflectionRad: must be within -90°..0`);
+    }
+    if (!(f.maxDeflectionRad > 0 && f.maxDeflectionRad < Math.PI / 2)) {
+      throw new RangeError(`${path}.maxDeflectionRad: must be within 0..90°`);
+    }
+    checkWashed(f.washed, f.panelAreaM2, m.rotors.length, propDiameter, `${path}.washed`);
+  });
+}
+
+/** Washed areas that belong to rotors with a propeller, each within the area they are part of. */
+function checkWashed(
+  washed: readonly WashedArea[],
+  totalAreaM2: number,
+  rotorCount: number,
+  propDiameter: (rotor: number) => number | undefined,
+  prefix: string,
+): void {
+  washed.forEach((w, i) => {
+    const path = `${prefix}[${i}]`;
+    if (!(Number.isInteger(w.rotor) && w.rotor >= 0 && w.rotor < rotorCount)) {
+      throw new RangeError(`${path}.rotor: no such rotor`);
+    }
+    const d = propDiameter(w.rotor);
+    if (!(d !== undefined && d > 0 && Number.isFinite(d))) {
+      throw new RangeError(`${path}.rotor: the rotor has no propeller diameter`);
+    }
+    if (!(w.areaM2 > 0 && w.areaM2 <= totalAreaM2)) {
+      throw new RangeError(`${path}.areaM2: must be positive and at most the panel area`);
+    }
+    if (!isFiniteVec(w.centroidBody)) throw new RangeError(`${path}.centroidBody: not finite`);
+    if (!(w.distanceM >= 0 && Number.isFinite(w.distanceM))) {
+      throw new RangeError(`${path}.distanceM: must not be negative`);
+    }
+    if (!(w.velocityRatio >= 1 && w.velocityRatio <= 2)) {
+      throw new RangeError(`${path}.velocityRatio: must be within 1..2`);
+    }
+  });
 }
 
 /** Strictly ascending finite numbers, at least one. */
@@ -352,26 +444,7 @@ function checkAero(
   if (!(a.panelAreaM2 > 0 && Number.isFinite(a.panelAreaM2))) {
     throw new RangeError("aero.panelAreaM2: must be positive and finite");
   }
-  a.washed.forEach((w, i) => {
-    const path = `aero.washed[${i}]`;
-    if (!(Number.isInteger(w.rotor) && w.rotor >= 0 && w.rotor < rotorCount)) {
-      throw new RangeError(`${path}.rotor: no such rotor`);
-    }
-    const d = propDiameter(w.rotor);
-    if (!(d !== undefined && d > 0 && Number.isFinite(d))) {
-      throw new RangeError(`${path}.rotor: the rotor has no propeller diameter`);
-    }
-    if (!(w.areaM2 > 0 && w.areaM2 <= a.panelAreaM2)) {
-      throw new RangeError(`${path}.areaM2: must be positive and at most the panel area`);
-    }
-    if (!isFiniteVec(w.centroidBody)) throw new RangeError(`${path}.centroidBody: not finite`);
-    if (!(w.distanceM >= 0 && Number.isFinite(w.distanceM))) {
-      throw new RangeError(`${path}.distanceM: must not be negative`);
-    }
-    if (!(w.velocityRatio >= 1 && w.velocityRatio <= 2)) {
-      throw new RangeError(`${path}.velocityRatio: must be within 1..2`);
-    }
-  });
+  checkWashed(a.washed, a.panelAreaM2, rotorCount, propDiameter, "aero.washed");
 }
 
 /** Symmetric and positive definite (Sylvester's criterion: all leading principal minors > 0). */

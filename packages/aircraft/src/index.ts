@@ -90,7 +90,13 @@ const structureSchema = z
     }
   });
 
-/** A part placed freely (position and rotation) or in a slot of the skeleton. */
+/**
+ * A part placed freely (position and rotation) or in a slot of the skeleton. `deflection_deg`
+ * (added in #35 without a version bump) belongs to a servo in a flap slot: how far the linkage
+ * lets the flap move, [most negative, most positive], degrees about the hinge line (positive is
+ * right-handed about the hinge from root to tip). Whether the slot is a flap slot is checked by
+ * `design`, which knows the skeleton.
+ */
 const mountSchema = z
   .strictObject({
     id: name,
@@ -98,6 +104,11 @@ const mountSchema = z
     slot: name.optional(),
     position_m: vec3.optional(),
     rotation_deg: vec3.optional(),
+    deflection_deg: z
+      .array(z.unknown())
+      .length(2, "expected 2 numbers")
+      .pipe(z.tuple([z.number().gt(-90).lt(0), z.number().gt(0).lt(90)]))
+      .optional(),
   })
   .superRefine((m, ctx) => {
     if ((m.slot === undefined) === (m.position_m === undefined)) {
@@ -108,6 +119,13 @@ const mountSchema = z
         code: "custom",
         path: ["rotation_deg"],
         message: "not allowed with slot: the slot defines the orientation",
+      });
+    }
+    if (m.slot === undefined && m.deflection_deg !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["deflection_deg"],
+        message: "only for a servo in a flap slot",
       });
     }
   });

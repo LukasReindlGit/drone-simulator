@@ -10,6 +10,8 @@
 #                           (scripts/web-e2e.sh: the same Node plus Chromium)
 #   DRONE_SIM_NODE_NAME     the container's name, default drone-sim-node-<pid>; must start with
 #                           drone-sim- (scripts/fly.sh stops its host by name)
+#   DRONE_SIM_NODE_SECRET_FILE  a file mounted read-only at /run/secrets/drone-sim-password
+#                           (scripts/fly.sh --remote --password-file)
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 image="${DRONE_SIM_NODE_IMAGE:-node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb}"
@@ -27,6 +29,10 @@ fi
 for pair in ${DRONE_SIM_NODE_ENV:-}; do
   extra+=(--env "$pair")
 done
+if [ -n "${DRONE_SIM_NODE_SECRET_FILE:-}" ]; then
+  secret="$(realpath -- "$DRONE_SIM_NODE_SECRET_FILE")"
+  extra+=(--volume "$secret:/run/secrets/drone-sim-password:ro")
+fi
 
 mkdir -p "$root/.cache"
 exec docker run --rm --init \

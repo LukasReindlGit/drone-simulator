@@ -36,6 +36,7 @@ import { describeAircraft, Gateway } from "./gateway.js";
 import { HoverScript } from "./pilot.js";
 import { MemoryLogSink } from "./recorder.js";
 import { type FirmwareLauncher, Session } from "./session.js";
+import { waitForPage } from "./test-helpers.js";
 
 const PARAM_FILE = new URL("../../../docker/sitl/params/copter-tailsitter.parm", import.meta.url);
 const SITE = fileURLToPath(new URL("../../web/site", import.meta.url));
@@ -196,9 +197,7 @@ describe.skipIf(process.env.SITL_GAMEPAD !== "1" || process.env.DRONE_SIM_CHROMI
         });
         const flight = session_;
         await page.goto(url);
-        await page.waitForFunction("window.__droneSim.statesReceived > 0", undefined, {
-          timeout: 60_000,
-        });
+        await waitForPage(page, "window.__droneSim.statesReceived > 0", 60_000);
 
         // The driver: every 30 ms of wall-clock time, the script's sticks become gamepad axes.
         let busy = false;
@@ -263,10 +262,10 @@ describe.skipIf(process.env.SITL_GAMEPAD !== "1" || process.env.DRONE_SIM_CHROMI
           await press(BUTTON_Y);
           await waitFor("firmware in QLOITER", () => mav().mode === "QLOITER", 30);
           modeSwitchedToLoiter = true;
-          await page.waitForFunction(
+          await waitForPage(
+            page,
             "document.getElementById('hud-mode').textContent === 'QLOITER'",
-            undefined,
-            { timeout: 10_000 },
+            10_000,
           );
           hudModeAfterY = await hud("hud-mode");
           await sleep(1500);

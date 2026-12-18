@@ -550,7 +550,7 @@ function frame(): void {
       cameraPosition,
       goal.position,
       dtS,
-      cameraView === "chase" ? 0.35 * k : 0,
+      cameraView === "chase" || cameraView === "side" ? 0.35 * k : 0,
     );
     cameraTarget = follow(cameraTarget, goal.target, dtS, 0.08 * k);
     snapCamera = false;

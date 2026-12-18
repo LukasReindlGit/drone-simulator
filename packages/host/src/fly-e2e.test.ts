@@ -255,6 +255,17 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
         if (screenshot !== undefined) {
           await p.screenshot({ path: screenshot.replace(/\.png$/, "-beginner.png") });
         }
+        // C: the side view of the aircraft standing on the pad (#40); then back to the chase.
+        await tap("KeyC");
+        await waitFor("side view", (x) => x.camera === "side", 5);
+        await sleep(1500);
+        if (screenshot !== undefined) {
+          await p.screenshot({ path: screenshot.replace(/\.png$/, "-side.png") });
+        }
+        for (const next of ["pilot", "top", "chase"]) {
+          await tap("KeyC");
+          await waitFor(`${next} view`, (x) => x.camera === next, 5);
+        }
 
         // T does everything: arm, the hover mode, climb to about 3 m and hold it.
         await tap("KeyT");
@@ -278,8 +289,10 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
         expect(await hud("hud-speed")).toMatch(/^\d+\.\d m\/s$/);
         if (screenshot !== undefined) await p.screenshot({ path: screenshot });
         // C: the pilot's view from the ground, for the second screenshot; then back to the chase.
-        await tap("KeyC");
-        await waitFor("pilot view", (x) => x.camera === "pilot", 5);
+        for (const next of ["side", "pilot"]) {
+          await tap("KeyC");
+          await waitFor(`${next} view`, (x) => x.camera === next, 5);
+        }
         await sleep(500);
         if (screenshot !== undefined) {
           await p.screenshot({ path: screenshot.replace(/\.png$/, "-pilot.png") });

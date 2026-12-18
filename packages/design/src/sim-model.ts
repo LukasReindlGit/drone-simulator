@@ -37,6 +37,8 @@ export interface Rotor {
   torqueCurveNm: Curve;
   /** Electrical current in A drawn from the battery over the command 0..1. */
   currentCurveA: Curve;
+  /** Propeller diameter in m (the part's own), for drawing only: no force depends on it. */
+  propDiameterM?: number;
 }
 
 /** Where the aircraft can touch the ground. */

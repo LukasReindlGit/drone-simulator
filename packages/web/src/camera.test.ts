@@ -10,20 +10,33 @@ import {
 
 describe("cameraGoal", () => {
   test("chase, facing north: behind is south (+z), above, looking a little ahead", () => {
-    // Hand calculation: size 0.35 m → distance max(2.5, 2.45) = 2.5 m, height 1 + 0.875 m.
+    // Hand calculation: size 0.35 m → distance max(1.1, 1.575) = 1.575 m, height 1 + 0.39375 m.
     const { position, target } = cameraGoal("chase", [0, 1, 0], [1, 0], 0.35);
     expect(position[0]).toBeCloseTo(0, 12);
-    expect(position[1]).toBeCloseTo(1.875, 12);
-    expect(position[2]).toBeCloseTo(2.5, 12);
+    expect(position[1]).toBeCloseTo(1.39375, 12);
+    expect(position[2]).toBeCloseTo(1.575, 12);
     expect(target[2]).toBeCloseTo(-0.7, 12);
     expect(target[1]).toBeCloseTo(1.175, 12);
   });
 
   test("chase, facing east: behind is west (−x)", () => {
     const { position } = cameraGoal("chase", [10, 2, -5], [0, 1], 0.5);
-    // distance max(2.5, 3.5) = 3.5 m
-    expect(position[0]).toBeCloseTo(6.5, 12);
+    // distance max(1.1, 2.25) = 2.25 m
+    expect(position[0]).toBeCloseTo(7.75, 12);
     expect(position[2]).toBeCloseTo(-5, 12);
+  });
+
+  test("side: level with the aircraft, off its right side, looking straight at it", () => {
+    // Facing north the right is east (+x); size 0.35 m → distance max(1.4, 1.75) = 1.75 m.
+    const north = cameraGoal("side", [1, 0.5, 2], [1, 0], 0.35);
+    expect(north.position[0]).toBeCloseTo(2.75, 12);
+    expect(north.position[1]).toBeCloseTo(0.5, 12);
+    expect(north.position[2]).toBeCloseTo(2, 12);
+    expect(north.target).toEqual([1, 0.5, 2]);
+    // Facing east the right is south (+z).
+    const east = cameraGoal("side", [0, 3, 0], [0, 1], 0.1);
+    expect(east.position[0]).toBeCloseTo(0, 12);
+    expect(east.position[2]).toBeCloseTo(1.4, 12);
   });
 
   test("the camera stays above the ground", () => {
@@ -48,6 +61,7 @@ describe("views and smoothing", () => {
       seen.push(v);
     }
     expect(seen).toEqual([...CAMERA_VIEWS, CAMERA_VIEWS[0]]);
+    expect(CAMERA_VIEWS).toEqual(["chase", "side", "pilot", "top"]);
   });
 
   test("follow: 1 − e^−1 of the way after one time constant, whatever the steps", () => {

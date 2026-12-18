@@ -495,6 +495,27 @@ describe("Session: pacing", () => {
     await session.fly(FLIGHT);
     expect(s.clock.sleeps).toEqual([]);
   });
+
+  test("setPacing mid-flight: free-run for 100 frames, then 0.25 s of flight in 0.25 s", async () => {
+    let session: Session | undefined;
+    const s = setup(
+      { frameRateHz: 400, outputs: {} },
+      {
+        onFrame: () => {
+          const f = (session as Session).frames;
+          if (f === 100) session?.setPacing("real-time");
+          if (f === 200) session?.stop();
+        },
+      },
+    );
+    session = s.session;
+    await session.fly(FLIGHT);
+    // Hand calculation: frames 101..200 are 100 frames of 2.5 ms each.
+    expect(s.clock.t).toBeCloseTo(250, 6);
+    expect(events(s.log).filter((e) => e.event === "pacing")).toMatchObject([
+      { mode: "real-time" },
+    ]);
+  });
 });
 
 describe("Session: flight log", () => {

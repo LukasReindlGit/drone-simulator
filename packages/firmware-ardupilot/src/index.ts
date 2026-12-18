@@ -46,12 +46,14 @@ export {
 export {
   crcX25,
   decodeHeartbeat,
+  decodePrearm,
   decodeStatusText,
   type FirmwareStatus,
   type Heartbeat,
   type MavlinkMessage,
   MavlinkParser,
   MavlinkStatusClient,
+  SYS_STATUS_PREARM_CHECK,
 } from "./mavlink-status.js";
 export {
   type OutputChannel,

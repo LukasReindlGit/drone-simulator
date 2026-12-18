@@ -6,40 +6,88 @@
     <link rel="icon" href="data:," />
     <title>Drone simulator</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #15202b; color: #e6edf3; font: 14px/1.4 system-ui, sans-serif; }
+      /* The colours (--panel-solid, --text, --muted, --good, --warn, --bad, --accent, --sky,
+         --horizon) come from the palette in src/theme.ts, set by main.ts: no colour is written
+         here (docs/09-art-direction.md). Rounded panels, a bold rounded sans-serif from the
+         system (bundling a freely licensed font is a follow-up: #29). */
+      :root {
+        --panel: color-mix(in srgb, var(--panel-solid) 88%, transparent);
+        --soft: color-mix(in srgb, var(--muted) 18%, var(--panel-solid));
+        --radius: 16px;
+      }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: var(--horizon); color: var(--text);
+        font: 600 14px/1.35 ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Arial Rounded MT Bold", system-ui, sans-serif; }
       #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-      #hud { position: fixed; top: 12px; left: 12px; padding: 8px 12px; background: rgba(10, 16, 22, 0.75); border-radius: 6px; font-variant-numeric: tabular-nums; }
-      #hud dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 2px 12px; }
-      #hud dt { color: #8b9bab; }
-      #hud dd { margin: 0; text-align: right; }
-      #pilot { position: fixed; top: 12px; right: 12px; padding: 8px 12px; background: rgba(10, 16, 22, 0.75); border-radius: 6px; max-width: 340px; }
-      #pilot h2 { margin: 0 0 4px; font-size: 13px; color: #8b9bab; font-weight: 600; }
-      #pilot .row { display: flex; gap: 6px; margin: 4px 0; flex-wrap: wrap; }
-      #pilot button { font: inherit; color: inherit; background: #243241; border: 1px solid #3a4b5e; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
-      #pilot button[data-active="true"] { background: #2d6a4f; border-color: #6fcf97; }
-      #pilot #pilot-sticks { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre; }
-      #pilot table { border-collapse: collapse; font-size: 12px; margin-top: 4px; }
-      #pilot td { padding: 1px 8px 1px 0; }
-      #pilot td:first-child { color: #8b9bab; }
-      body[data-session="flying"] #hud-session { color: #6fcf97; }
-      body[data-session="crashed"] #hud-session, body[data-session="failed"] #hud-session { color: #eb5757; }
+      .panel { position: fixed; background: var(--panel); border-radius: var(--radius); padding: 10px 14px;
+        box-shadow: 0 4px 0 color-mix(in srgb, var(--text) 18%, transparent);
+        border: 2px solid color-mix(in srgb, var(--text) 12%, transparent); }
+
+      /* Flight data, top left. */
+      #hud { top: 12px; left: 12px; min-width: 190px; font-variant-numeric: tabular-nums; }
+      #hud .big { display: grid; grid-template-columns: auto auto; gap: 0 14px; align-items: baseline; }
+      #hud .big dt { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+      #hud .big dd { margin: 0; font-size: 24px; font-weight: 800; text-align: right; }
+      #hud .badges { display: flex; gap: 6px; margin: 8px 0 6px; flex-wrap: wrap; }
+      .badge { border-radius: 999px; padding: 2px 10px; font-weight: 800; background: var(--soft); }
+      body[data-armed="true"] #hud-armed { background: var(--accent); color: var(--panel-solid); }
+      #hud-mode { background: var(--sky); color: var(--panel-solid); }
+      #hud .small { display: grid; grid-template-columns: auto auto; gap: 0 12px; font-size: 12px; color: var(--muted); margin: 0; }
+      #hud .small dd { margin: 0; text-align: right; color: var(--text); }
+
+      /* What to do next, bottom centre, between the throttle and the camera panels. */
+      #hud-hint { bottom: 12px; left: 50%; transform: translateX(-50%); width: max-content;
+        max-width: max(200px, calc(100vw - 560px));
+        text-align: center; font-size: 16px; font-weight: 800; }
+      body[data-ready="true"]:not([data-armed="true"]) #hud-hint { background: var(--good); color: var(--panel-solid); }
+      body[data-session="crashed"] #hud-hint, body[data-session="failed"] #hud-hint { background: var(--bad); color: var(--panel-solid); }
+
+      /* Keys, right. */
+      #pilot { top: 12px; right: 12px; max-width: 330px; }
+      #pilot h2 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 800; }
+      #pilot table { border-collapse: collapse; font-size: 12.5px; }
+      #pilot td { padding: 2px 6px 2px 0; vertical-align: middle; }
+      #pilot td.pad { color: var(--muted); font-size: 11px; }
+      kbd { display: inline-block; min-width: 18px; padding: 1px 6px; border-radius: 7px; text-align: center;
+        background: var(--panel-solid); border: 2px solid var(--text); border-bottom-width: 4px; font: inherit; font-weight: 800; }
+      #pilot .row { display: flex; gap: 6px; margin: 8px 0 0; flex-wrap: wrap; }
+      #pilot button { font: inherit; font-weight: 800; color: var(--text); background: var(--panel-solid); border: 2px solid var(--text);
+        border-radius: 12px; padding: 6px 12px; min-height: 36px; cursor: pointer; }
+      #pilot button[data-active="true"] { background: var(--sky); color: var(--panel-solid); border-color: var(--sky); }
+      #pilot #pilot-arm[data-active="true"] { background: var(--accent); border-color: var(--accent); }
+
+      /* Throttle, bottom left. */
+      #throttle { bottom: 12px; left: 12px; display: flex; gap: 10px; align-items: flex-end; }
+      #throttle .gauge { position: relative; width: 22px; height: 120px; border-radius: 11px; background: var(--soft); overflow: hidden;
+        border: 2px solid var(--text); }
+      #throttle-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--accent); }
+      #throttle .gauge::after { content: ""; position: absolute; left: 0; right: 0; bottom: 50%; border-top: 2px dashed var(--text); }
+      #throttle .label { font-size: 12px; color: var(--muted); }
+      #throttle-text { font-size: 20px; font-weight: 800; color: var(--text); }
+
+      /* Camera, bottom right. */
+      #camera { bottom: 12px; right: 12px; }
     </style>
   </head>
   <body>
     <canvas id="view"></canvas>
-    <div id="hud">
-      <dl>
-        <dt>Host</dt><dd id="hud-connection"></dd>
+    <div id="hud" class="panel">
+      <dl class="big">
+        <dt>Altitude</dt><dd id="hud-altitude"></dd>
+        <dt>Speed</dt><dd id="hud-speed"></dd>
+        <dt>Climb</dt><dd id="hud-climb"></dd>
+      </dl>
+      <div class="badges"><span class="badge" id="hud-armed"></span><span class="badge" id="hud-mode"></span></div>
+      <dl class="small">
         <dt>Session</dt><dd id="hud-session"></dd>
-        <dt>Armed</dt><dd id="hud-armed"></dd>
-        <dt>Mode</dt><dd id="hud-mode"></dd>
+        <dt>Host</dt><dd id="hud-connection"></dd>
         <dt>Sim time</dt><dd id="hud-time"></dd>
         <dt>Real-time factor</dt><dd id="hud-rtf"></dd>
       </dl>
     </div>
-    <div id="pilot">
-      <h2>Pilot: <span id="pilot-source">keyboard</span></h2>
-      <div id="pilot-sticks"></div>
+    <div id="hud-hint" class="panel"></div>
+    <div id="pilot" class="panel">
+      <h2>Keys · pilot: <span id="pilot-source">keyboard</span></h2>
+      <table><tbody id="pilot-mapping"></tbody></table>
       <div class="row">
         <button id="pilot-arm" type="button">Arm</button>
         <button id="pilot-disarm" type="button">Disarm</button>
@@ -49,8 +97,12 @@
         <button type="button" data-mode="1">QLOITER</button>
         <button type="button" data-mode="2">QLAND</button>
       </div>
-      <table><tbody id="pilot-mapping"></tbody></table>
     </div>
+    <div id="throttle" class="panel">
+      <div class="gauge"><div id="throttle-fill"></div></div>
+      <div><div class="label">Throttle<br />(line = hold height)</div><div id="throttle-text">0%</div></div>
+    </div>
+    <div id="camera" class="panel"><kbd>C</kbd> <span id="camera-label"></span></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -46,3 +46,6 @@ jobs:
       # A mocked gamepad flies the web app on the same image, then the pilot link is lost and the
       # firmware's own failsafe lands the aircraft (#11).
       - run: scripts/sitl-gamepad.sh
+      # The one command of #22 (scripts/fly.sh), flown with key events in a headless browser: arm,
+      # take off, fly more than 5 m, land, disarm, reset.
+      - run: scripts/fly-e2e.sh

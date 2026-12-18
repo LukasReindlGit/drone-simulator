@@ -17,6 +17,28 @@ describe("Pacer", () => {
     expect(p.realTimeFactor).toBeCloseTo(1, 6);
   });
 
+  test("free-run, then real-time: no catching up with the raced-through time", async () => {
+    const clock = new FakeClock();
+    const p = new Pacer("free-run", clock);
+    p.anchor(0);
+    // 10 s of simulation in 1 s of wall time: free-run does not wait.
+    for (let i = 1; i <= 100; i++) {
+      clock.t += 10;
+      await p.pace(i * 0.1);
+    }
+    expect(clock.sleeps).toEqual([]);
+    p.setMode("real-time", 10);
+    expect(p.mode).toBe("real-time");
+    // From here on, 0.5 s of simulation takes 0.5 s of wall time (hand calculation: the anchor is
+    // (1000 ms, 10 s); the frame at 10.5 s is due at 1500 ms).
+    await p.pace(10.5);
+    expect(clock.t).toBeCloseTo(1500, 9);
+    // Switching to the same mode again is no re-anchor.
+    p.setMode("real-time", 0);
+    await p.pace(11);
+    expect(clock.t).toBeCloseTo(2000, 9);
+  });
+
   test("real-time: steps slower than real time are not waited for, and the factor shows it", async () => {
     const clock = new FakeClock();
     const p = new Pacer("real-time", clock);

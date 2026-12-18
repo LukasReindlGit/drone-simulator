@@ -27,9 +27,26 @@ export const BUTTON = { a: 0, b: 1, x: 2, y: 3, back: 8, start: 9 } as const;
 
 /** Stick travel below this (of the full -1..1) counts as centred. A common value for pad drift. */
 export const DEADZONE = 0.1;
-/** Keyboard "stick" deflection for roll, pitch and yaw, and the throttle offset from centre. */
+/** Keyboard "stick" deflection for roll, pitch and yaw; they spring back to centre on release. */
 export const KEY_STICK = 0.5;
-export const KEY_THROTTLE = 0.25;
+/**
+ * How fast W and S move the keyboard throttle, per second of holding the key: the whole range in
+ * 2 s. The throttle stays where it was left, like a radio's throttle stick (#22).
+ */
+export const KEY_THROTTLE_RATE = 0.5;
+/** Space puts the keyboard throttle here: centre, "hold height" in QHOVER and QLOITER. */
+export const THROTTLE_HOLD = 0.5;
+/**
+ * ArduPilot arms on the switch's rising edge only (RC6_OPTION 153), and takes a new switch position
+ * once it has held for 200 ms (`SWITCH_DEBOUNCE_TIME_MS` in RC_Channel.cpp). Arming while the switch
+ * is already up therefore drops it this long first, so the firmware sees a fresh edge.
+ */
+export const ARM_PULSE_LOW_S = 0.3;
+/**
+ * A second arm press only pulses once the switch has been up this long without the firmware
+ * reporting armed: sooner, the first edge may still be on its way (debounce, state latency).
+ */
+export const ARM_RETRY_AFTER_S = 1;
 
 /** One row of the mapping the UI shows. */
 export interface MappingRow {
@@ -44,15 +61,18 @@ export interface MappingRow {
  * stick of a gamepad springs back to the centre, which is "hold height" in QHOVER and QLOITER.
  */
 export const MAPPING: readonly MappingRow[] = [
-  { control: "Throttle (centre = hold height)", gamepad: "Left stick up/down", keyboard: "W / S" },
+  { control: "Arm", gamepad: "Start", keyboard: "Enter" },
+  { control: "Disarm", gamepad: "Back", keyboard: "Backspace" },
+  { control: "Throttle up / down (stays put)", gamepad: "Left stick up/down", keyboard: "W / S" },
+  { control: "Hold height (throttle centre)", gamepad: "Centre left stick", keyboard: "Space" },
   { control: "Yaw", gamepad: "Left stick left/right", keyboard: "A / D" },
   { control: "Pitch (up = forward)", gamepad: "Right stick up/down", keyboard: "↑ / ↓" },
   { control: "Roll", gamepad: "Right stick left/right", keyboard: "← / →" },
-  { control: "Arm", gamepad: "Start", keyboard: "Enter" },
-  { control: "Disarm", gamepad: "Back", keyboard: "Backspace" },
   { control: "QHOVER", gamepad: "X", keyboard: "1" },
   { control: "QLOITER", gamepad: "Y", keyboard: "2" },
   { control: "QLAND", gamepad: "B", keyboard: "3" },
+  { control: "Camera view", gamepad: "–", keyboard: "C" },
+  { control: "Reset to the pad", gamepad: "–", keyboard: "R" },
 ];
 
 /** Mode switch position of each mode button (`PilotInput.buttons.mode`; the profile's `MODE_SWITCH`). */
@@ -91,16 +111,30 @@ export function gamepadSticks(pad: GamepadLike): Sticks {
   };
 }
 
-/** `PilotInput` sticks of the keys held (`KeyboardEvent.code` values). */
-export function keyboardSticks(down: ReadonlySet<string>): Sticks {
-  const dir = (plus: string, minus: string) => (down.has(plus) ? 1 : 0) - (down.has(minus) ? 1 : 0);
+/** +1, −1 or 0: which of two opposite keys is held. */
+function keyDirection(down: ReadonlySet<string>, plus: string, minus: string): number {
+  return (down.has(plus) ? 1 : 0) - (down.has(minus) ? 1 : 0);
+}
+
+/**
+ * `PilotInput` sticks of the keys held (`KeyboardEvent.code` values) and the keyboard throttle,
+ * which is not a stick that springs back but a value the keys move (`keyboardThrottle`).
+ */
+export function keyboardSticks(down: ReadonlySet<string>, throttle: number): Sticks {
   return {
-    roll: KEY_STICK * dir("ArrowRight", "ArrowLeft"),
+    roll: KEY_STICK * keyDirection(down, "ArrowRight", "ArrowLeft"),
     // Arrow up is forward = pitch -1.
-    pitch: KEY_STICK * dir("ArrowDown", "ArrowUp"),
-    yaw: KEY_STICK * dir("KeyD", "KeyA"),
-    throttle: 0.5 + KEY_THROTTLE * dir("KeyW", "KeyS"),
+    pitch: KEY_STICK * keyDirection(down, "ArrowDown", "ArrowUp"),
+    yaw: KEY_STICK * keyDirection(down, "KeyD", "KeyA"),
+    throttle,
   };
+}
+
+/** The keyboard throttle after `dtS` seconds of W or S held: moved at `KEY_THROTTLE_RATE`, 0..1. */
+export function keyboardThrottle(throttle: number, down: ReadonlySet<string>, dtS: number): number {
+  const moved =
+    throttle + KEY_THROTTLE_RATE * keyDirection(down, "KeyW", "KeyS") * Math.max(0, dtS);
+  return Math.min(1, Math.max(0, moved));
 }
 
 /** Which input is flying the aircraft right now. */
@@ -121,6 +155,14 @@ export class PilotController {
   private readonly held = new Set<string>();
   private pressedLast = new Set<number>();
   private padLost = false;
+  /** The keyboard throttle: starts low, moved by W and S, stays where it is left. */
+  private throttle = 0;
+  /** Seconds the arm switch still reads low before it goes up again (see `ARM_PULSE_LOW_S`). */
+  private armLowS = 0;
+  /** Seconds the arm switch has been up (pulse included). */
+  private armUpS = 0;
+  /** Whether the firmware reported armed last (`setFirmwareArmed`). */
+  private fwArmed = false;
   /** The source of the last `read`. */
   source: PilotSourceName = "keyboard";
 
@@ -128,10 +170,18 @@ export class PilotController {
   keyDown(code: string): boolean {
     this.held.add(code);
     this.padLost = false;
-    if (code === "Enter") this.armed = true;
-    else if (code === "Backspace") this.armed = false;
+    if (code === "Enter") this.setArmed(true);
+    else if (code === "Backspace") this.setArmed(false);
+    else if (code === "Space") this.throttle = THROTTLE_HOLD;
     else if (code in KEY_MODE) this.mode = KEY_MODE[code] as number;
     return code in OWNED_KEYS;
+  }
+
+  /** The aircraft is back on its pad with a fresh firmware: switches off, throttle low. */
+  resetSwitches(): void {
+    this.setArmed(false);
+    this.mode = 0;
+    this.throttle = 0;
   }
 
   keyUp(code: string): void {
@@ -143,9 +193,26 @@ export class PilotController {
     this.held.clear();
   }
 
-  /** Flips the switches from the page's buttons. */
+  /**
+   * Flips the arm switch (keys, buttons). Arming with the switch already up while the firmware is
+   * still disarmed (it refused the first try, e.g. before its pre-arm checks passed) drops the switch
+   * for `ARM_PULSE_LOW_S` first: ArduPilot only arms on a rising edge.
+   */
   setArmed(armed: boolean): void {
+    // Never while the firmware is armed: the switch going low disarms it (ARMDISARM).
+    const retry = armed && this.armed && !this.fwArmed && this.armUpS >= ARM_RETRY_AFTER_S;
+    this.armLowS = retry ? ARM_PULSE_LOW_S : armed ? this.armLowS : 0;
+    if (retry || armed !== this.armed) this.armUpS = 0;
     this.armed = armed;
+  }
+
+  /**
+   * What the firmware reports (session `armed`). When it disarms by itself (landed, timeout) the
+   * switch follows it down, as a pilot flips a radio's switch back, so the next arm is a rising edge.
+   */
+  setFirmwareArmed(armed: boolean): void {
+    if (this.fwArmed && !armed) this.setArmed(false);
+    this.fwArmed = armed;
   }
 
   setMode(mode: number): void {
@@ -154,9 +221,10 @@ export class PilotController {
 
   /**
    * The pilot input now, or undefined while a gamepad that was flying is gone. `pads` is what
-   * `navigator.getGamepads()` returned.
+   * `navigator.getGamepads()` returned; `dtS` the time since the last read, which the keyboard
+   * throttle moves by.
    */
-  read(pads: readonly (GamepadLike | null)[]): PilotInput | undefined {
+  read(pads: readonly (GamepadLike | null)[], dtS = 1 / PILOT_RATE_HZ): PilotInput | undefined {
     const pad = pads.find((p) => p?.connected && p.mapping === "standard");
     let sticks: Sticks;
     if (pad !== undefined && pad !== null) {
@@ -164,8 +232,8 @@ export class PilotController {
       this.padLost = false;
       const pressed = new Set(pad.buttons.flatMap((b, i) => (b.pressed ? [i] : [])));
       const edge = (i: number) => pressed.has(i) && !this.pressedLast.has(i);
-      if (edge(BUTTON.start)) this.armed = true;
-      if (edge(BUTTON.back)) this.armed = false;
+      if (edge(BUTTON.start)) this.setArmed(true);
+      if (edge(BUTTON.back)) this.setArmed(false);
       for (const [button, mode] of GAMEPAD_MODE) if (edge(button)) this.mode = mode;
       this.pressedLast = pressed;
       sticks = gamepadSticks(pad);
@@ -174,10 +242,19 @@ export class PilotController {
       this.source = "keyboard";
       if (this.padLost) return undefined;
       this.pressedLast = new Set();
-      sticks = keyboardSticks(this.held);
+      this.throttle = keyboardThrottle(this.throttle, this.held, dtS);
+      sticks = keyboardSticks(this.held, this.throttle);
     }
-    return { ...NEUTRAL_PILOT, ...sticks, buttons: { arm: this.armed, mode: this.mode } };
+    const arm = this.armed && this.armLowS <= 0;
+    this.armLowS = Math.max(0, this.armLowS - Math.max(0, dtS));
+    if (this.armed) this.armUpS += Math.max(0, dtS);
+    return { ...NEUTRAL_PILOT, ...sticks, buttons: { arm, mode: this.mode } };
   }
+}
+
+/** True for keys the page acts on: the browser must not scroll or navigate on them, repeats too. */
+export function ownsKey(code: string): boolean {
+  return code in OWNED_KEYS;
 }
 
 /** Keys the page owns: the browser must not scroll or navigate on them. */
@@ -195,6 +272,9 @@ const OWNED_KEYS: Readonly<Record<string, true>> = {
   Digit1: true,
   Digit2: true,
   Digit3: true,
+  Space: true,
+  KeyC: true,
+  KeyR: true,
 };
 
 /**

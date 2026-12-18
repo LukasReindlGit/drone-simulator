@@ -11,6 +11,7 @@ export {
   ProtocolError,
   parseMessage,
   type Quat,
+  type ResetMessage,
   SESSION_STATES,
   type SessionMessage,
   type SessionStateName,

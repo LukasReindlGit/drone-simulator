@@ -2,7 +2,42 @@
 
 Design small drones, RC planes and hybrids, fly them virtually with a real open-source flight controller, and only then 3D print them.
 
-**Status:** early development. The monorepo is scaffolded; there is no simulator functionality yet.
+**Status:** early development. You can fly the example X-wing tailsitter on a little map in the browser, with the keyboard or a gamepad, controlled by real ArduPilot firmware (see [Fly it](#fly-it)). There is no builder UI yet.
+
+## Fly it
+
+Only Docker is needed. One command builds everything, starts ArduPilot SITL and the simulator, and prints the URL:
+
+```bash
+scripts/fly.sh                 # then open http://127.0.0.1:8765/
+scripts/fly.sh --port 9000     # another port
+```
+
+The first start compiles ArduPilot into a Docker image, which takes 10 to 20 minutes; later starts take about a minute. The page is served on `127.0.0.1` only. `Ctrl-C` stops everything.
+
+**On a server.** The page is not reachable from the network. Forward the port over SSH from your own computer, then open `http://127.0.0.1:8765/` there:
+
+```bash
+ssh -N -L 8765:127.0.0.1:8765 you@example.com
+```
+
+**Flying.** The keys are shown on the page:
+
+| Key | What it does |
+|---|---|
+| `Enter` / `Backspace` | arm / disarm |
+| `W` / `S` | throttle up / down; it stays where you leave it |
+| `Space` | throttle to the centre line: hold the height |
+| `A` / `D` | yaw left / right |
+| `↑` / `↓` | pitch forward / back |
+| `←` / `→` | roll left / right |
+| `1` / `2` / `3` | flight mode QHOVER / QLOITER (holds its position) / QLAND (lands by itself) |
+| `C` | camera: chase, pilot on the ground, from above |
+| `R` | reset: back on the pad with a fresh flight controller (also after a crash) |
+
+A first flight: wait until the hint at the bottom says *Ready* (the flight controller needs its GPS fix, which the simulator fast-forwards), press `Enter`, hold `W` until the aircraft climbs, then `Space` to hold the height. Press `2` for QLOITER and use the arrows to fly around. To land, ease the throttle a little below the centre line with `S`, or press `3`. Touching down faster than 1.5 m/s counts as a crash; `R` puts you back on the pad.
+
+A gamepad works too (it takes over when it is plugged in); the page shows its buttons next to the keys.
 
 ## The idea in one minute
 
@@ -25,6 +60,7 @@ scripts/node.sh pnpm <command>      # any other pnpm command
 scripts/sitl-smoke.sh               # build the pinned ArduPlane SITL image and smoke-test it (CI job)
 scripts/sitl-hover.sh               # closed-loop hover of the X-wing tailsitter on real SITL (CI job)
 scripts/sitl-session.sh             # the session on real SITL, SITL killed mid-flight (CI job)
+scripts/fly-e2e.sh                  # fly.sh flown with key events in a headless browser (CI job)
 scripts/sitl.sh start --params FILE # run SITL with the JSON backend; see docker/sitl/README.md
 ```
 

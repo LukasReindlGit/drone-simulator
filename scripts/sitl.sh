@@ -3,7 +3,7 @@
 #
 #   scripts/sitl.sh build
 #   scripts/sitl.sh start --params FILE [--fdm-address IP] [--name NAME] [--network NET]
-#                         [--mavlink-port PORT] [--speedup N]
+#                         [--mavlink-port PORT] [--speedup N] [--publish-local HOST:CONTAINER]
 #   scripts/sitl.sh stop [--name NAME]
 #   scripts/sitl.sh logs [--name NAME]
 #   scripts/sitl.sh image          # print the image tag
@@ -19,6 +19,9 @@
 #   --name NAME        container name, default drone-sim-sitl. Must start with drone-sim-.
 #   --network NET      Docker network to attach to (default: Docker's default bridge).
 #   --mavlink-port P   publish SITL's MAVLink TCP port (SERIAL0) on 127.0.0.1:P. Off by default.
+#   --publish-local H:C  publish the container's TCP port C on 127.0.0.1:H, for a process that
+#                      shares the container's network namespace (scripts/fly.sh: the host's
+#                      gateway). Only ever on 127.0.0.1.
 #   --speedup N        SITL --speedup, default 1.
 #
 # stop sends SIGTERM (through the container's init) and waits until the container is gone.
@@ -42,7 +45,7 @@ cmd_build() {
 }
 
 cmd_start() {
-  local params='' fdm='127.0.0.1' network='' mavlink_port='' speedup='1'
+  local params='' fdm='127.0.0.1' network='' mavlink_port='' speedup='1' publish=''
   while [ $# -gt 0 ]; do
     case "$1" in
       --params) params="${2:?}"; shift 2 ;;
@@ -50,6 +53,7 @@ cmd_start() {
       --name) name="${2:?}"; shift 2 ;;
       --network) network="${2:?}"; shift 2 ;;
       --mavlink-port) mavlink_port="${2:?}"; shift 2 ;;
+      --publish-local) publish="${2:?}"; shift 2 ;;
       --speedup) speedup="${2:?}"; shift 2 ;;
       *) die "unknown option for start: $1" ;;
     esac
@@ -72,6 +76,10 @@ cmd_start() {
   )
   [ -n "$network" ] && args+=(--network "$network")
   [ -n "$mavlink_port" ] && args+=(--publish "127.0.0.1:$mavlink_port:5760/tcp")
+  if [ -n "$publish" ]; then
+    [[ "$publish" =~ ^[0-9]+:[0-9]+$ ]] || die "--publish-local must be HOSTPORT:CONTAINERPORT: $publish"
+    args+=(--publish "127.0.0.1:$publish/tcp")
+  fi
 
   # --serial0 tcp:0: MAVLink on TCP 5760 without waiting for a client. SITL's default
   # (tcp:0:wait) blocks start-up until a ground station connects.

@@ -62,6 +62,17 @@ describe("protocol v1", () => {
     expect(parseMessage(encodeMessage(m))).toEqual(m);
   });
 
+  test("the fields of #22 survive encode and parse: velocity, readiness, status text, reset", () => {
+    const state = { ...STATE, vel_ned: [1.5, -0.5, 0.25] } as Message;
+    expect(parseMessage(encodeMessage(state))).toEqual(state);
+    const session = { ...SESSION, ready_to_arm: true, text: "PreArm: Throttle too high" };
+    expect(parseMessage(encodeMessage(session as Message))).toEqual(session);
+    const unknown = { ...SESSION, ready_to_arm: null };
+    expect(parseMessage(encodeMessage(unknown as Message))).toEqual(unknown);
+    const reset: Message = { v: 1, type: "reset" };
+    expect(parseMessage(encodeMessage(reset))).toEqual(reset);
+  });
+
   test("the architecture's example state message parses", () => {
     const text =
       '{ "v": 1, "type": "state", "t": 12.3025, "pos_ned": [0.1, -0.2, -3.05], "q_ned_frd": [0.7, 0, 0.7, 0], "motors": [0.52, 0.55, 0.51, 0.54], "rtf": 0.99 }';
@@ -93,6 +104,9 @@ describe("protocol v1", () => {
     ["a pilot without buttons", JSON.stringify({ ...PILOT, buttons: undefined })],
     ["a fractional mode", JSON.stringify({ ...PILOT, buttons: { arm: true, mode: 0.5 } })],
     ["an unknown session state", JSON.stringify({ ...SESSION, state: "sleeping" })],
+    ["a short velocity", JSON.stringify({ ...STATE, vel_ned: [1, 2] })],
+    ["a readiness that is not a boolean", JSON.stringify({ ...SESSION, ready_to_arm: "yes" })],
+    ["a status text that is not a string", JSON.stringify({ ...SESSION, text: 3 })],
     [
       "a bad spin",
       JSON.stringify({

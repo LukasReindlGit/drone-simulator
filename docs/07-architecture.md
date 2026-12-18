@@ -86,6 +86,8 @@ This partly answers [open question 4](06-open-questions.md): the host plus SITL 
 
 Dependencies point one way: `aircraft` ← `design` ← `physics` ← `sensors` ← `firmware` ← `session` ← `gateway`. `catalog` and `protocol` are leaves. Physics, sensors and design do no I/O. That one rule makes most of the testing in section 9 possible.
 
+`bake` depends on `design` (the `Skeleton` it turns into aero geometry) and on nothing downstream of it; it does file I/O (the `baked/` cache) and, through its solvers, runs processes. Since [#14](https://github.com/LukasReindlGit/drone-simulator/issues/14) (in progress), see [08](08-aerodynamics-and-mass.md), "Quick bake".
+
 `firmware` depends on `physics` and `sensors` for types only: `ActuatorCommands` (physics) is what a frame carries, `SensorFrame` (sensors) is what a reply is built from. Neither knows about firmware. ([#4](https://github.com/LukasReindlGit/drone-simulator/issues/4) made this explicit; before, the line read `physics / firmware` side by side.)
 
 ### The contracts that matter

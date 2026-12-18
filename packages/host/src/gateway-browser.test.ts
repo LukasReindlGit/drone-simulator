@@ -149,6 +149,26 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
     if (screenshot !== undefined) await page.screenshot({ path: screenshot });
     expect(errors).toEqual([]);
 
+    // The keyboard flies (no gamepad here): Enter arms and W raises the throttle; the host gets
+    // pilot messages at about 50 Hz and the page shows the mapping.
+    expect(await page.locator("#pilot-mapping tr").count()).toBeGreaterThanOrEqual(9);
+    expect(await text("pilot-source")).toBe("keyboard");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.down("KeyW");
+    await page.waitForFunction("window.__droneSim.pilotMessagesSent > 10", undefined, {
+      timeout: 10_000,
+    });
+    const first = gateway.pilotSeq;
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(gateway.pilotSeq - first).toBeGreaterThan(30);
+    expect(gateway.pilotSource.latest(0)).toMatchObject({
+      throttle: 0.75,
+      buttons: { arm: true, mode: 0 },
+    });
+    expect(gateway.pilotSource.latest(0).failsafe).toBeUndefined();
+    await page.keyboard.up("KeyW");
+
     // Stopping the session is visible too.
     session.stop();
     await flight;

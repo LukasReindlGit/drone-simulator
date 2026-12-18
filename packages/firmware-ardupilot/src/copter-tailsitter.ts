@@ -457,8 +457,9 @@ function tailsitterParams(model: SimModel): [string, number][] {
       [`RC${ch}_TRIM`, ch === RC_CHANNEL.throttle ? 1000 : 1500],
     ]),
     // Throttle failsafe on (THR_FAILSAFE 1): the throttle channel below THR_FS_VALUE is a lost
-    // link (the profile's `rc` sends it for `PilotInput.failsafe`). In the Q modes ArduPlane then
-    // lands (Plane::failsafe_short_on_event: QLAND, or QRTL with Q_OPTIONS bit 5).
+    // link (the profile's `rc` sends it for `PilotInput.failsafe`). Observed on Plane-4.7.3 SITL
+    // (packages/host/src/gamepad-sitl.test.ts): "RC Short Failsafe: switched to QLand" from both
+    // QHOVER and QLOITER, then it lands and disarms.
     ["THR_FAILSAFE", 1],
     ["THR_FS_VALUE", THROTTLE_FAILSAFE_VALUE_US],
     // Flight modes on RC5; FLTMODE2, 3 and 5 repeat their neighbours so an in-between PWM

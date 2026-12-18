@@ -193,49 +193,96 @@ export class Session {
     this.realTimeFactor = undefined;
     this.interrupt = undefined;
     const generation = ++this.generation;
-    const recorder = new FlightRecorder(this.o.openLog());
-    this.recorder = recorder;
-    let instance: FirmwareInstance | undefined;
+    let sink: LogSink;
     try {
-      // The header comes first, with the complete parameter set if the profile could make one.
-      let params: ParamSet | undefined;
-      let paramsError: unknown;
-      try {
-        params = this.o.profile.params(flight.model);
-      } catch (e) {
-        paramsError = e;
-      }
-      this.writeHeader(flight, params);
-      this.enter({ kind: "starting" });
-      if (params === undefined) {
-        return this.fail({ kind: "start_failed", message: messageOf(paramsError) });
-      }
-      let physics: Physics;
-      try {
-        const outputs = this.o.profile.outputs(flight.model);
-        physics = this.o.physics?.(flight.model) ?? new RigidBodyPhysics(flight.model);
-        instance = await this.o.launcher.launch(params, outputs);
-      } catch (e) {
-        return this.fail({ kind: "start_failed", message: messageOf(e) });
-      }
-      instance.exited.then((exit) => {
-        if (generation === this.generation) this.raise({ kind: "exited", exit });
-      });
-      return await this.run(flight, instance, physics);
+      sink = this.o.openLog();
     } catch (e) {
-      return this.fail({ kind: "host_error", message: messageOf(e) }, this.truth);
-    } finally {
-      this.wake = undefined;
-      // Later events (our own stop of the firmware) belong to no session.
-      this.generation++;
-      try {
-        await instance?.stop();
-      } catch (e) {
-        recorder.event(this.simTimeS(), "firmware_stop_failed", { message: messageOf(e) });
-      }
-      this.recorder = undefined;
-      await recorder.close();
+      const failed: SessionState = {
+        kind: "failed",
+        failure: {
+          kind: "start_failed",
+          message: `the flight log could not be opened: ${messageOf(e)}`,
+        },
+      };
+      this.state = failed;
+      this.o.onState?.(failed);
+      return failed;
     }
+    const recorder = new FlightRecorder(sink);
+    this.recorder = recorder;
+    const started: { instance?: FirmwareInstance } = {};
+    let end: SessionState;
+    try {
+      end = await this.attempt(flight, generation, started);
+    } catch (e) {
+      end = this.fail({ kind: "host_error", message: messageOf(e) }, this.truth);
+    }
+    // Tear down before the end state becomes visible: `idle` means ready for the next fly().
+    this.wake = undefined;
+    // Later events (our own stop of the firmware) belong to no session.
+    this.generation++;
+    try {
+      await started.instance?.stop();
+    } catch (e) {
+      recorder.event(this.simTimeS(), "firmware_stop_failed", { message: messageOf(e) });
+    }
+    try {
+      await recorder.close();
+    } catch (e) {
+      // A flight without its log cannot be explained afterwards: that is a failure too.
+      if (end.kind !== "failed") {
+        end = {
+          kind: "failed",
+          failure: {
+            kind: "host_error",
+            message: `the flight log could not be written: ${messageOf(e)}`,
+            ...(this.truth === undefined ? {} : { lastGood: this.truth }),
+          },
+        };
+      }
+    }
+    this.recorder = undefined;
+    this.state = end;
+    this.o.onState?.(end);
+    return end;
+  }
+
+  /** Starts the firmware and flies until the end state, which is logged but not yet entered. */
+  private async attempt(
+    flight: Flight,
+    generation: number,
+    started: { instance?: FirmwareInstance },
+  ): Promise<SessionState> {
+    // The header comes first, with the complete parameter set if the profile could make one.
+    let params: ParamSet | undefined;
+    let paramsError: unknown;
+    try {
+      params = this.o.profile.params(flight.model);
+    } catch (e) {
+      paramsError = e;
+    }
+    this.writeHeader(flight, params);
+    this.enter({ kind: "starting" });
+    if (params === undefined) {
+      return this.fail({ kind: "start_failed", message: messageOf(paramsError) });
+    }
+    let physics: Physics;
+    let instance: FirmwareInstance;
+    try {
+      const outputs = this.o.profile.outputs(flight.model);
+      physics = this.o.physics?.(flight.model) ?? new RigidBodyPhysics(flight.model);
+      instance = await this.o.launcher.launch(params, outputs);
+      started.instance = instance;
+    } catch (e) {
+      if (this.interrupt?.kind === "stop") return this.ended({ kind: "idle" });
+      return this.fail({ kind: "start_failed", message: messageOf(e) });
+    }
+    // Stopped while the firmware was starting: no need to wait for its first frame.
+    if (this.interrupt?.kind === "stop") return this.ended({ kind: "idle" });
+    instance.exited.then((exit) => {
+      if (generation === this.generation) this.raise({ kind: "exited", exit });
+    });
+    return await this.run(flight, instance, physics);
   }
 
   /** Ends the session: from `starting`, `waiting_for_firmware` or `flying` to `idle`. */
@@ -277,10 +324,7 @@ export class Session {
 
     for (;;) {
       const x = await this.next(link.nextFrame());
-      if (x.kind === "stop") {
-        this.enter({ kind: "idle" });
-        return this.state;
-      }
+      if (x.kind === "stop") return this.ended({ kind: "idle" });
       if (x.kind === "exited") {
         return this.fail(
           {
@@ -373,10 +417,11 @@ export class Session {
         truth,
       });
       this.o.onFrame?.(truth, x);
+      const full = this.recorder?.backpressure();
+      if (full !== undefined) await full;
       const crash = detectCrash(flight.model, truth, x.actuators, thresholds, before);
       if (crash !== undefined) {
-        this.enter({ kind: "crashed", crash });
-        return this.state;
+        return this.ended({ kind: "crashed", crash });
       }
       await pacer.pace(truth.timeS);
       this.realTimeFactor = pacer.realTimeFactor;
@@ -400,15 +445,28 @@ export class Session {
 
   private fail(failure: SessionFailure, lastGood?: TruthState): SessionState {
     const f = lastGood === undefined ? failure : { ...failure, lastGood };
-    this.enter({ kind: "failed", failure: f });
-    return this.state;
+    return this.ended({ kind: "failed", failure: f });
   }
 
+  /** Enters a state while the session runs: logged and announced at once. */
   private enter(state: SessionState): void {
     this.state = state;
+    this.logState(state);
+    this.o.onState?.(state);
+  }
+
+  /**
+   * The end state of a session: logged now, entered by `fly()` once the firmware is stopped and
+   * the log closed.
+   */
+  private ended(state: SessionState): SessionState {
+    this.logState(state);
+    return state;
+  }
+
+  private logState(state: SessionState): void {
     const { kind, ...detail } = state;
     this.recorder?.event(this.simTimeS(), "state", { state: kind, ...detail });
-    this.o.onState?.(state);
   }
 
   /** Simulation time of the newest good state, s; 0 before the physics ran. */

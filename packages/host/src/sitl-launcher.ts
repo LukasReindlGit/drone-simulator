@@ -17,9 +17,14 @@ import type { FirmwareLauncher } from "./session.js";
 
 /** A child process whose end is observed: the session's "SITL exited". */
 export interface SupervisedProcess {
+  /** Resolves once the process runs; rejects if it could not be started (e.g. no such command). */
+  started: Promise<void>;
   /** Resolves when the process has ended, or could not be started. Never rejects. */
   exited: Promise<FirmwareExit>;
-  /** SIGTERM, then SIGKILL after `stopTimeoutMs`; resolves once the process has ended. */
+  /**
+   * SIGTERM, then after `stopTimeoutMs` the `forceStop` hook (if given) and SIGKILL; resolves once
+   * the process has ended.
+   */
   stop(): Promise<void>;
 }
 
@@ -34,8 +39,18 @@ export function superviseProcess(
   command: string,
   args: readonly string[],
   stopTimeoutMs = 15_000,
+  /**
+   * Runs before the SIGKILL when SIGTERM was not enough. For `docker run`, SIGKILL ends only the
+   * CLI and leaves the container running, so this kills the container itself.
+   */
+  forceStop?: () => Promise<void>,
 ): SupervisedProcess {
   const child: ChildProcess = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const started = new Promise<void>((resolveStart, rejectStart) => {
+    child.once("spawn", () => resolveStart());
+    child.once("error", (e) => rejectStart(new Error(`could not run ${command}: ${e.message}`)));
+  });
+  started.catch(() => {});
   const tail: string[] = [];
   const keep = (chunk: Buffer) => {
     for (const line of chunk.toString("utf8").split("\n")) {
@@ -60,6 +75,7 @@ export function superviseProcess(
     });
   });
   return {
+    started,
     exited,
     async stop() {
       if (ended) return;
@@ -71,8 +87,12 @@ export function superviseProcess(
       const first = await Promise.race([exited, late]);
       clearTimeout(timer);
       if (first === "late") {
-        child.kill("SIGKILL");
-        await exited;
+        try {
+          await forceStop?.();
+        } finally {
+          child.kill("SIGKILL");
+          await exited;
+        }
       }
     },
   };
@@ -105,6 +125,11 @@ export interface DockerSitlLauncherOptions {
 }
 
 let launches = 0;
+
+/** Runs a short command to its end; resolves whatever its exit code (a best effort). */
+async function runToEnd(command: string, args: readonly string[]): Promise<void> {
+  await superviseProcess(command, args).exited;
+}
 
 /**
  * Runs ArduPlane SITL in its Docker image for each session: one container per session, in the
@@ -141,7 +166,11 @@ export class DockerSitlLauncher implements FirmwareLauncher {
         ...(this.o.network === undefined ? {} : { network: this.o.network }),
         ...(this.o.mavlinkPort === undefined ? {} : { mavlinkPort: this.o.mavlinkPort }),
       });
-      proc = superviseProcess(this.o.docker ?? "docker", args, this.o.stopTimeoutMs);
+      const docker = this.o.docker ?? "docker";
+      proc = superviseProcess(docker, args, this.o.stopTimeoutMs, () =>
+        runToEnd(docker, ["kill", name]),
+      );
+      await proc.started;
     } catch (e) {
       await link.close();
       throw e;

@@ -4,7 +4,8 @@
 // event (state changes, firmware restarts, gaps, crash, failure). It is what explains a crash, and
 // the input for replay tests.
 import { createHash } from "node:crypto";
-import { createWriteStream, mkdirSync } from "node:fs";
+import { once } from "node:events";
+import { createWriteStream, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import { finished } from "node:stream/promises";
 import type { RcChannels } from "@drone-sim/firmware-ardupilot";
@@ -14,6 +15,11 @@ import type { ActuatorCommands, InitialState, TruthState } from "@drone-sim/phys
 export interface LogSink {
   /** Appends one line (no newline in `line`). */
   write(line: string): void;
+  /**
+   * A promise while the sink's buffer is full, to wait on before writing more; undefined when
+   * it can take more now. Without it, a free-run flight on a slow disk buffers its whole log.
+   */
+  backpressure?(): Promise<void> | undefined;
   /** Flushes and closes. */
   close(): Promise<void>;
 }
@@ -35,19 +41,36 @@ export class MemoryLogSink implements LogSink {
   }
 }
 
-/** Appends to a file, creating its directory. */
+/**
+ * Writes to a new file, creating its directory. Throws at once if the file exists or cannot be
+ * created, so that a session fails before the firmware starts, not after the flight.
+ */
 export function fileLogSink(path: string): LogSink {
   mkdirSync(dirname(path), { recursive: true });
-  const stream = createWriteStream(path, { flags: "wx" });
+  const fd = openSync(path, "wx");
+  const stream = createWriteStream(path, { fd });
   let error: Error | undefined;
+  let drain: Promise<void> | undefined;
   stream.on("error", (e) => {
     error = e;
   });
   return {
     write(line) {
       if (error !== undefined) throw error;
-      stream.write(`${line}\n`);
+      if (!stream.write(`${line}\n`) && drain === undefined) {
+        // A stream error rejects `once`; it is kept and thrown by the next write or close.
+        drain = once(stream, "drain").then(
+          () => {
+            drain = undefined;
+          },
+          (e: Error) => {
+            drain = undefined;
+            error ??= e;
+          },
+        );
+      }
     },
+    backpressure: () => drain,
     async close() {
       if (error !== undefined) throw error;
       stream.end();
@@ -113,6 +136,11 @@ export class FlightRecorder {
 
   event(t: number, event: string, detail: Record<string, unknown> = {}): void {
     this.put({ type: "event", t, event, ...detail });
+  }
+
+  /** See `LogSink.backpressure`. */
+  backpressure(): Promise<void> | undefined {
+    return this.sink.backpressure?.();
   }
 
   close(): Promise<void> {

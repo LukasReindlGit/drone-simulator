@@ -30,20 +30,27 @@ describe("superviseProcess", () => {
     expect(await p.exited).toMatchObject({ code: null, signal: "SIGTERM" });
   });
 
-  test("stop() kills a process that ignores SIGTERM", async () => {
+  test("stop() runs the force-stop hook and kills a process that ignores SIGTERM", async () => {
+    let forced = 0;
     const p = superviseProcess(
       node,
       ["-e", "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"],
       200,
+      async () => {
+        forced++;
+      },
     );
+    await p.started;
     // Wait until the handler is installed, or SIGTERM would end it at once.
     await new Promise((r) => setTimeout(r, 300));
     await p.stop();
     expect(await p.exited).toMatchObject({ signal: "SIGKILL" });
+    expect(forced).toBe(1);
   });
 
-  test("a command that cannot be run ends at once with a reason", async () => {
+  test("a command that cannot be run: `started` rejects, `exited` gives the reason", async () => {
     const p = superviseProcess("/nonexistent/docker", ["run"]);
+    await expect(p.started).rejects.toThrow(/^could not run \/nonexistent\/docker: .*ENOENT/);
     expect((await p.exited).detail).toMatch(/^could not run \/nonexistent\/docker: .*ENOENT/);
   });
 });
@@ -52,7 +59,17 @@ describe("superviseProcess", () => {
 function fakeDocker(body: string): { docker: string; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), "drone-sim-launcher-"));
   const docker = join(dir, "docker");
-  writeFileSync(docker, `#!/bin/sh\necho "$@" > "${dir}/args"\n${body}\n`, { mode: 0o755 });
+  writeFileSync(
+    docker,
+    [
+      "#!/bin/sh",
+      `if [ "$1" = kill ]; then echo "$2" > "${dir}/killed"; exit 0; fi`,
+      `echo "$@" > "${dir}/args"`,
+      body,
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
   return { docker, dir };
 }
 
@@ -84,6 +101,53 @@ describe("DockerSitlLauncher", () => {
     await sitl.stop();
     expect(await sitl.exited).toMatchObject({ signal: "SIGTERM" });
     await expect(sitl.link.nextFrame()).rejects.toThrow(/closed/);
+  });
+
+  test("a container that ignores SIGTERM is killed with `docker kill <name>`", async () => {
+    const { docker, dir } = fakeDocker("trap '' TERM\nwhile true; do sleep 0.05; done");
+    const launcher = new DockerSitlLauncher({
+      image: "drone-sim-sitl:test",
+      workDir: dir,
+      fdmAddress: "127.0.0.1",
+      linkAddress: "127.0.0.1",
+      linkPort: 0,
+      docker,
+      stopTimeoutMs: 200,
+    });
+    const sitl = await launcher.launch(
+      COPTER_TAILSITTER.params(XWING_TAILSITTER),
+      COPTER_TAILSITTER.outputs(XWING_TAILSITTER),
+    );
+    await new Promise((r) => setTimeout(r, 200));
+    await sitl.stop();
+    const args = readFileSync(join(dir, "args"), "utf8").trim().split(" ");
+    const name = args[args.indexOf("--name") + 1];
+    expect(readFileSync(join(dir, "killed"), "utf8").trim()).toBe(name);
+    expect(await sitl.exited).toMatchObject({ signal: "SIGKILL" });
+  });
+
+  test("no Docker CLI: the session fails to start", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "drone-sim-launcher-"));
+    const session = new Session({
+      profile: COPTER_TAILSITTER,
+      launcher: new DockerSitlLauncher({
+        image: "drone-sim-sitl:test",
+        workDir: dir,
+        fdmAddress: "127.0.0.1",
+        linkAddress: "127.0.0.1",
+        linkPort: 0,
+        docker: join(dir, "no-such-docker"),
+      }),
+      pacing: "free-run",
+      openLog: () => new MemoryLogSink(),
+    });
+    const end = await session.fly({
+      model: XWING_TAILSITTER,
+      spawn: XWING_SPAWN,
+      pilot: new ConstantPilot(),
+    });
+    expect(end).toMatchObject({ kind: "failed", failure: { kind: "start_failed" } });
+    expect(end.kind === "failed" ? end.failure.message : "").toMatch(/could not run .*ENOENT/);
   });
 
   test("a session whose SITL process dies ends in sitl_exited", async () => {

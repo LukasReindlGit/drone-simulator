@@ -49,7 +49,14 @@ export interface FakeLauncherOptions extends FakeFirmwareOptions {
   hang?: boolean;
   /** `waitedMs` reported with each timeout event. Default 2000, the real link's timeout. */
   timeoutWaitMs?: number;
+  /** `launch()` takes this long, wall-clock ms (a slow container start). */
+  launchDelayMs?: number;
+  /** `stop()` takes this long, wall-clock ms (a container that is slow to stop). */
+  stopDelayMs?: number;
 }
+
+const delay = (ms: number | undefined) =>
+  ms === undefined ? Promise.resolve() : new Promise((r) => setTimeout(r, ms));
 
 /** Starts a `FakeFirmware` as the firmware, with a fake process around it. */
 export class FakeLauncher implements FirmwareLauncher {
@@ -57,11 +64,14 @@ export class FakeLauncher implements FirmwareLauncher {
   /** The fake of the last launch: its replies. */
   firmware: FakeFirmware | undefined;
   stops = 0;
+  /** Stops that have finished. */
+  stopsDone = 0;
 
   constructor(private readonly o: FakeLauncherOptions) {}
 
   async launch(params: ParamSet, outputs: OutputMap): Promise<FirmwareInstance> {
     this.launches.push({ params, outputs });
+    await delay(this.o.launchDelayMs);
     if (this.o.failLaunch !== undefined) throw new Error(this.o.failLaunch);
     const fake = new FakeFirmware(this.o);
     this.firmware = fake;
@@ -98,8 +108,10 @@ export class FakeLauncher implements FirmwareLauncher {
       exited,
       stop: async () => {
         this.stops++;
+        await delay(this.o.stopDelayMs);
         exit({ code: null, signal: "SIGTERM", detail: "stopped (fake)" });
         await link.close();
+        this.stopsDone++;
       },
     };
   }

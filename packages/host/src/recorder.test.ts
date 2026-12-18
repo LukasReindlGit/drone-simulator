@@ -16,8 +16,20 @@ describe("fileLogSink", () => {
       '{"type":"event","t":0.5,"event":"state","state":"flying"}\n' +
         '{"type":"event","t":1,"event":"frames_missed","missed":2}\n',
     );
-    const again = fileLogSink(path);
-    await expect(again.close()).rejects.toThrow(/EEXIST/);
+    expect(() => fileLogSink(path)).toThrow(/EEXIST/);
+  });
+
+  test("tells the writer to wait while its buffer is full", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "drone-sim-log-"));
+    const sink = fileLogSink(join(dir, "big.jsonl"));
+    expect(sink.backpressure?.()).toBeUndefined();
+    // One line larger than the stream's buffer (64 kB by default since Node 22).
+    sink.write("x".repeat(200_000));
+    const wait = sink.backpressure?.();
+    expect(wait).toBeInstanceOf(Promise);
+    await wait;
+    expect(sink.backpressure?.()).toBeUndefined();
+    await sink.close();
   });
 });
 

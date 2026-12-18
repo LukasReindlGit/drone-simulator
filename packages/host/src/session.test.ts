@@ -189,6 +189,56 @@ describe("Session: the states of section 8", () => {
     expect(session.truth?.timeS).toBeCloseTo(10 / 400, 12);
   });
 
+  test("the end state is entered only once the firmware is stopped and the log closed", async () => {
+    let session: Session | undefined;
+    const seen: { stopsDone: number; logClosed: boolean }[] = [];
+    let during: Promise<string> | undefined;
+    const s = setup(
+      { frameRateHz: 400, outputs: {}, stopDelayMs: 50 },
+      {
+        onFrame: () => {
+          const me = session as Session;
+          if (me.frames !== 5) return;
+          me.stop();
+          // 20 ms later the firmware is still stopping.
+          setTimeout(() => {
+            during = me.fly(FLIGHT).then(
+              () => "flew",
+              (e: Error) => e.message,
+            );
+          }, 20);
+        },
+        onState: (st) => {
+          if (st.kind === "idle") {
+            seen.push({ stopsDone: s.launcher.stopsDone, logClosed: s.log.closed });
+          }
+        },
+      },
+    );
+    session = s.session;
+    await session.fly(FLIGHT);
+    expect(seen).toEqual([{ stopsDone: 1, logClosed: true }]);
+    // During the teardown the session still reported its running state, so fly() was refused.
+    expect(await during).toBe("fly() needs the idle state, not flying");
+    expect(session.state).toEqual({ kind: "idle" });
+    // The end state was logged before the log closed.
+    expect(events(s.log).at(-1)).toMatchObject({ event: "state", state: "idle" });
+  });
+
+  test("stop while the firmware is starting goes straight back to idle", async () => {
+    const s = setup({ outputs: {}, launchDelayMs: 50 });
+    setTimeout(() => s.session.stop(), 10);
+    expect(await s.session.fly(FLIGHT)).toEqual({ kind: "idle" });
+    expect(s.states).toEqual(["starting", "idle"]);
+    expect(s.launcher.stops).toBe(1);
+  });
+
+  test("stop while the firmware is starting, and the start fails: idle, not a failure", async () => {
+    const s = setup({ outputs: {}, launchDelayMs: 50, failLaunch: "no docker" });
+    setTimeout(() => s.session.stop(), 10);
+    expect(await s.session.fly(FLIGHT)).toEqual({ kind: "idle" });
+  });
+
   test("stop while waiting for the first frame", async () => {
     const s = setup({ outputs: {}, hang: true });
     setTimeout(() => s.session.stop(), 10);
@@ -208,6 +258,26 @@ describe("Session: failures end in named states", () => {
     });
     expect(s.states).toEqual(["starting", "failed"]);
     expect(s.log.records()[0]?.type).toBe("header");
+  });
+
+  test("start_failed: the flight log cannot be opened; the firmware is not started", async () => {
+    const s = setup(
+      { outputs: {} },
+      {
+        openLog: () => {
+          throw new Error("EEXIST: file already exists");
+        },
+      },
+    );
+    expect(await s.session.fly(FLIGHT)).toEqual({
+      kind: "failed",
+      failure: {
+        kind: "start_failed",
+        message: "the flight log could not be opened: EEXIST: file already exists",
+      },
+    });
+    expect(s.launcher.launches).toHaveLength(0);
+    expect(s.states).toEqual(["failed"]);
   });
 
   test("start_failed: the profile cannot make a parameter file for the aircraft", async () => {

@@ -180,7 +180,9 @@ export function touchUiDefault(env: {
   saved?: boolean | undefined;
 }): boolean {
   if (env.saved !== undefined) return env.saved;
-  return env.coarsePointer || env.maxTouchPoints > 0;
+  // `maxTouchPoints` alone would also switch it on for a laptop with a touchscreen, whose keyboard
+  // would then stop flying: those pilots switch it on by hand.
+  return env.coarsePointer;
 }
 
 /** The parts of a browser `Document` and `Navigator` used to keep the screen on in full screen. */

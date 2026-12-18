@@ -192,7 +192,8 @@ describe("the touch sticks as pilot input", () => {
 describe("touchUiDefault", () => {
   test("on for a coarse pointer or touch points, off for a mouse, the saved choice wins", () => {
     expect(touchUiDefault({ coarsePointer: true, maxTouchPoints: 5 })).toBe(true);
-    expect(touchUiDefault({ coarsePointer: false, maxTouchPoints: 2 })).toBe(true);
+    // A touchscreen laptop (fine primary pointer) keeps the keyboard.
+    expect(touchUiDefault({ coarsePointer: false, maxTouchPoints: 2 })).toBe(false);
     expect(touchUiDefault({ coarsePointer: false, maxTouchPoints: 0 })).toBe(false);
     expect(touchUiDefault({ coarsePointer: true, maxTouchPoints: 5, saved: false })).toBe(false);
     expect(touchUiDefault({ coarsePointer: false, maxTouchPoints: 0, saved: true })).toBe(true);

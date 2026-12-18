@@ -94,8 +94,9 @@ export class TouchUi {
       if (!this.sticks.grab(name, e.pointerId, e.clientX, e.clientY)) return;
       // The finger keeps the stick when it slides off the zone (or off the screen's edge).
       zone.setPointerCapture(e.pointerId);
-      void this.startImmersive();
     });
+    // Browsers count a touch as a user gesture when it ends, not when it starts.
+    zone.addEventListener("pointerup", () => void this.startImmersive());
     zone.addEventListener("pointermove", (e) => {
       this.sticks.move(e.pointerId, e.clientX, e.clientY);
     });
@@ -120,6 +121,8 @@ export class TouchUi {
     const granted = await requestImmersive(apis);
     document.body.dataset.fullscreen = String(granted.fullscreen);
     document.body.dataset.wakeLock = String(granted.wakeLock);
+    // Refused: the next touch tries again (a failed attempt must not end the tries).
+    if (apis.requestFullscreen !== undefined && !granted.fullscreen) this.immersive = false;
   }
 
   private async requestWakeLock(): Promise<void> {

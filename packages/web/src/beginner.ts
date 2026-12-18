@@ -276,7 +276,10 @@ export class FlightAssist {
         return { modeSwitch: MODE_SWITCH.plane };
       case "returning":
         if (o.armed === false) return this.stopped();
-        if ((o.tiltDeg ?? 0) <= HOVER_TILT_DEG || this.inPhaseS > RETURN_TIMEOUT_S) {
+        if (
+          (o.tiltDeg !== undefined && o.tiltDeg <= HOVER_TILT_DEG) ||
+          this.inPhaseS > RETURN_TIMEOUT_S
+        ) {
           this.enter("hovering");
         }
         return { modeSwitch: HOVER_MODE_SWITCH };
@@ -284,7 +287,10 @@ export class FlightAssist {
         if (o.armed === false) return this.stopped(true);
         // From plane flight the nose comes up first: the landing mode would not.
         if (this.levelFirst) {
-          if ((o.tiltDeg ?? 0) <= HOVER_TILT_DEG || this.inPhaseS > RETURN_TIMEOUT_S) {
+          if (
+            (o.tiltDeg !== undefined && o.tiltDeg <= HOVER_TILT_DEG) ||
+            this.inPhaseS > RETURN_TIMEOUT_S
+          ) {
             this.levelFirst = false;
           } else {
             return { modeSwitch: HOVER_MODE_SWITCH };

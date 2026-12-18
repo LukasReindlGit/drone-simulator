@@ -3,14 +3,18 @@
 // and the closed-loop hover test fly (#27, #34). The stubby X-wing (examples/x-wing-tailsitter)
 // stays loadable as a simple test aircraft.
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   type CompiledAircraft,
+  type CompileOptions,
   compileAircraft,
   type LoadedAircraft,
   loadAircraft,
   type SimModel,
 } from "@drone-sim/design";
 import { type InitialState, quatFromAxisAngle } from "@drone-sim/physics";
+import { type AeroBake, findAeroBake } from "./aero-bake.js";
 
 /** The example aircraft: directories under examples/, each named like the aircraft in it. */
 export type ExampleName = "x-tail-tailsitter" | "x-wing-tailsitter";
@@ -18,17 +22,31 @@ export type ExampleName = "x-tail-tailsitter" | "x-wing-tailsitter";
 /** The default example: the aircraft fly.sh and the SITL tests fly. */
 export const DEFAULT_EXAMPLE: ExampleName = "x-tail-tailsitter";
 
-const exampleUrl = (name: ExampleName) =>
-  new URL(`../../../examples/${name}/aircraft.yaml`, import.meta.url);
+/** The example's directory, examples/<name>: its aircraft.yaml and its baked/ tables. */
+export function exampleDir(name: ExampleName = DEFAULT_EXAMPLE): string {
+  return fileURLToPath(new URL(`../../../examples/${name}`, import.meta.url));
+}
 
 /** Reads examples/<name>/aircraft.yaml (the default example unless named): the aircraft and its skeleton. */
 export function loadExampleAircraft(name: ExampleName = DEFAULT_EXAMPLE): LoadedAircraft {
-  return loadAircraft(readFileSync(exampleUrl(name), "utf8"));
+  return loadAircraft(readFileSync(join(exampleDir(name), "aircraft.yaml"), "utf8"));
 }
 
-/** Reads and compiles examples/<name>/aircraft.yaml (the default example unless named). */
-export function compileExampleAircraft(name: ExampleName = DEFAULT_EXAMPLE): CompiledAircraft {
-  return compileAircraft(loadExampleAircraft(name));
+/**
+ * Reads and compiles examples/<name>/aircraft.yaml (the default example unless named). Without
+ * aerodynamics unless the options carry aero tables (`findAeroBake`): a test that flies the bake
+ * asks for it, so the unit tests do not depend on what happens to be in the git-ignored baked/.
+ */
+export function compileExampleAircraft(
+  name: ExampleName = DEFAULT_EXAMPLE,
+  options: CompileOptions = {},
+): CompiledAircraft {
+  return compileAircraft(loadExampleAircraft(name), options);
+}
+
+/** The example's aero bake (`findAeroBake` on examples/<name>/baked). */
+export function findExampleAeroBake(name: ExampleName = DEFAULT_EXAMPLE): AeroBake {
+  return findAeroBake(exampleDir(name), loadExampleAircraft(name).skeleton);
 }
 
 /**

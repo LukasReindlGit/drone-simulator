@@ -15,8 +15,9 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileAircraft } from "@drone-sim/design";
+import { aeroInfo } from "./aero-bake.js";
 import { Auth, remoteConfigFromEnv } from "./auth.js";
-import { loadExampleAircraft } from "./example-aircraft.js";
+import { findExampleAeroBake, loadExampleAircraft } from "./example-aircraft.js";
 import { ExternalSitlLauncher } from "./external-sitl.js";
 import { FlyHost, RESET_EXIT_CODE } from "./fly.js";
 import { fileLogSink, type LogSink } from "./recorder.js";
@@ -36,7 +37,15 @@ async function main(): Promise<number> {
   }
   const remote = remoteSwitch === "1" ? remoteConfigFromEnv(env) : undefined;
   const loaded = loadExampleAircraft();
-  const { model } = compileAircraft(loaded);
+  // The aero bake in examples/<name>/baked (scripts/fly.sh bakes it first): current, stale (flown
+  // anyway, and the page says so) or none (no aerodynamics).
+  const bake = findExampleAeroBake();
+  const { model } = compileAircraft(loaded, bake.status === "none" ? {} : { aero: bake.tables });
+  console.log(
+    bake.status === "none"
+      ? "fly: no aero bake: flying without aerodynamics"
+      : `fly: aero: ${bake.tables.level} bake${bake.status === "stale" ? " (stale)" : ""}, ${bake.path}`,
+  );
   const launcher = new ExternalSitlLauncher({
     address: "127.0.0.1",
     ...(env.DRONE_SIM_PARAMS === undefined ? {} : { paramFile: env.DRONE_SIM_PARAMS }),
@@ -49,6 +58,7 @@ async function main(): Promise<number> {
     name: loaded.aircraft.name,
     skeleton: loaded.skeleton,
     model,
+    aero: aeroInfo(bake),
     launcher,
     firmwareStatus: () => launcher.mav?.status,
     openLog: () =>

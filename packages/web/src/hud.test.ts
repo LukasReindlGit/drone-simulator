@@ -1,6 +1,6 @@
 import type { SessionMessage, StateMessage } from "@drone-sim/protocol";
 import { describe, expect, test } from "vitest";
-import { hint, hudText } from "./hud.js";
+import { aeroText, hint, hudText } from "./hud.js";
 
 const state: StateMessage = {
   v: 1,
@@ -33,6 +33,7 @@ describe("hudText", () => {
       // Hand calculation: hypot(3, −4) = 5; climbing at 1.26 m/s (NED down −1.26).
       speed: "5.0 m/s",
       climb: "+1.3 m/s",
+      aero: "–",
       hint: "W/S throttle (it stays where you leave it), Space holds height, 3 lands gently.",
     });
   });
@@ -48,8 +49,18 @@ describe("hudText", () => {
       altitude: "–",
       speed: "–",
       climb: "–",
+      aero: "–",
       hint: "Connecting to the simulator…",
     });
+  });
+
+  test("says which aero bake the flight uses, and whether it is stale or missing (#15)", () => {
+    const quick = { level: "quick", stale: false } as const;
+    expect(hudText(true, session, state, 1, quick).aero).toBe("quick bake");
+    expect(aeroText({ level: "quick", stale: true, solver: "s" })).toBe("quick bake, stale");
+    expect(aeroText({ level: "full", stale: false })).toBe("full bake");
+    expect(aeroText({ level: "none", stale: false })).toBe("none (not baked)");
+    expect(aeroText(undefined)).toBe("–");
   });
 
   test("shows a failure's reason and a disarmed aircraft; no rtf before it is measured", () => {

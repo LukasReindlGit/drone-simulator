@@ -74,6 +74,9 @@ importers:
       '@drone-sim/aircraft':
         specifier: workspace:*
         version: link:../aircraft
+      '@drone-sim/bake':
+        specifier: workspace:*
+        version: link:../bake
       '@drone-sim/catalog':
         specifier: workspace:*
         version: link:../catalog

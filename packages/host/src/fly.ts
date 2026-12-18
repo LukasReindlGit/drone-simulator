@@ -10,6 +10,7 @@
 
 import type { SimModel, Skeleton } from "@drone-sim/design";
 import { COPTER_TAILSITTER, type FirmwareStatus } from "@drone-sim/firmware-ardupilot";
+import type { AeroInfo } from "@drone-sim/protocol";
 import { tailsitterSpawn } from "./example-aircraft.js";
 import { describeAircraft, Gateway, type RemoteAccess } from "./gateway.js";
 import type { PacingMode } from "./pacing.js";
@@ -53,6 +54,8 @@ export interface FlyHostOptions {
   name: string;
   skeleton: Skeleton;
   model: SimModel;
+  /** The aero bake the model was compiled with (#15), shown in the browser. */
+  aero?: AeroInfo;
   launcher: FirmwareLauncher;
   /** The firmware's MAVLink status now; undefined while none is connected. */
   firmwareStatus: () => FirmwareStatus | undefined;
@@ -116,7 +119,9 @@ export class FlyHost {
 
   /** Starts the gateway and the flight; returns where the gateway listens. */
   async start(): Promise<{ port: number }> {
-    this.gateway.setAircraft(describeAircraft(this.o.name, this.o.skeleton, this.o.model));
+    this.gateway.setAircraft(
+      describeAircraft(this.o.name, this.o.skeleton, this.o.model, this.o.aero),
+    );
     const { port } = await this.gateway.start();
     this.flight = this.session.fly({
       model: this.o.model,

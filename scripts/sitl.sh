@@ -3,7 +3,7 @@
 #
 #   scripts/sitl.sh build
 #   scripts/sitl.sh start --params FILE [--fdm-address IP] [--name NAME] [--network NET]
-#                         [--mavlink-port PORT] [--speedup N] [--publish-local HOST:CONTAINER]
+#                         [--mavlink-port PORT] [--speedup N] [--publish-local HOST:CONTAINER] [--env KEY=VALUE]...
 #   scripts/sitl.sh stop [--name NAME]
 #   scripts/sitl.sh logs [--name NAME]
 #   scripts/sitl.sh image          # print the image tag
@@ -45,7 +45,7 @@ cmd_build() {
 }
 
 cmd_start() {
-  local params='' fdm='127.0.0.1' network='' mavlink_port='' speedup='1' publish=''
+  local params='' fdm='127.0.0.1' network='' mavlink_port='' speedup='1' publish='' envs=()
   while [ $# -gt 0 ]; do
     case "$1" in
       --params) params="${2:?}"; shift 2 ;;
@@ -54,6 +54,7 @@ cmd_start() {
       --network) network="${2:?}"; shift 2 ;;
       --mavlink-port) mavlink_port="${2:?}"; shift 2 ;;
       --publish-local) publish="${2:?}"; shift 2 ;;
+      --env) [[ "${2:?}" =~ ^[A-Za-z_][A-Za-z0-9_]*=.*$ ]] || die "--env must be KEY=VALUE: $2"; envs+=("$2"); shift 2 ;;
       --speedup) speedup="${2:?}"; shift 2 ;;
       *) die "unknown option for start: $1" ;;
     esac
@@ -75,6 +76,7 @@ cmd_start() {
     --volume "$params:/params/defaults.parm:ro"
   )
   [ -n "$network" ] && args+=(--network "$network")
+  for e in "${envs[@]}"; do args+=(--env "$e"); done
   [ -n "$mavlink_port" ] && args+=(--publish "127.0.0.1:$mavlink_port:5760/tcp")
   if [ -n "$publish" ]; then
     [[ "$publish" =~ ^[0-9]+:[0-9]+$ ]] || die "--publish-local must be HOSTPORT:CONTAINERPORT: $publish"

@@ -97,6 +97,16 @@ What remote mode does:
 
 4. On the phone, open `https://example.com/sim/` and log in.
 
+   **Reverse proxy in Docker** (for example nginx-proxy): instead of step 3, let the simulator join the proxy's Docker network. Nothing is published on the host, and the proxy reaches container port 8080:
+
+   ```bash
+   scripts/fly.sh --remote --password-file ~/.config/drone-sim/password \
+     --origin https://example.com --base-path /sim/ --trusted-proxy-header X-Forwarded-For \
+     --proxy-network web --proxy-env VIRTUAL_HOST=example.com --proxy-env VIRTUAL_PATH=/sim/ \
+     --proxy-env VIRTUAL_PORT=8080
+   ```
+
+
 Plain HTTP will not work: the browser keeps the session cookie only over HTTPS (or on `127.0.0.1` itself). Logouts are kept in the git-ignored `.cache/remote-revoked.json`, so a restart does not bring a logged-out cookie back. Lockouts are held in memory and end when the host restarts, which only a logged-in pilot can cause (with `R`). The host logs failed logins with the client address to the terminal.
 
 ## The idea in one minute

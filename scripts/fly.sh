@@ -16,6 +16,11 @@
 #   --log-dir DIR   keep a flight log per flight in DIR (inside the repository, git-ignored if under
 #                   .cache/); about 12 MB per minute of flight. Default: no logs.
 #   --base-path P   serve under the URL path prefix P, e.g. /sim/ (behind a reverse proxy)
+#   --proxy-network NET   join the Docker network NET (where a containerised reverse proxy such as
+#                   nginx-proxy lives) instead of publishing the port on 127.0.0.1. The proxy then
+#                   reaches the page at container port 8080. Nothing is published on the host.
+#   --proxy-env K=V  an environment variable for that container, repeatable, e.g. the proxy's
+#                   VIRTUAL_HOST / VIRTUAL_PATH / VIRTUAL_PORT settings. Needs --proxy-network.
 #
 # Remote mode (#28), for a phone over the internet behind a reverse proxy that terminates HTTPS
 # (README.md, "Flying from a phone over the internet"). The host still listens on 127.0.0.1 only.
@@ -35,6 +40,8 @@ remote=''
 password_file=''
 origin=''
 proxy_header=''
+proxy_network=''
+proxy_env=()
 die() { echo "fly.sh: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -45,10 +52,15 @@ while [ $# -gt 0 ]; do
     --password-file) password_file="${2:?}"; shift 2 ;;
     --origin) origin="${2:?}"; shift 2 ;;
     --trusted-proxy-header) proxy_header="${2:?}"; shift 2 ;;
+    --proxy-network) proxy_network="${2:?}"; shift 2 ;;
+    --proxy-env) proxy_env+=("${2:?}"); shift 2 ;;
     -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
+[[ "$proxy_network" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ || -z "$proxy_network" ]] || die "--proxy-network is not a network name: $proxy_network"
+[ ${#proxy_env[@]} -eq 0 ] || [ -n "$proxy_network" ] || die "--proxy-env needs --proxy-network"
+[ -z "$proxy_network" ] || [ -n "$remote" ] || die "--proxy-network is for remote mode: add --remote (the page must not be open without a login)"
 [[ "$port" =~ ^[0-9]+$ ]] || die "--port must be a number: $port"
 [[ "$base_path" =~ ^/?([A-Za-z0-9._~-]+/)*[A-Za-z0-9._~-]*/?$ ]] || die "--base-path is not a URL path: $base_path"
 base_path="/${base_path#/}"
@@ -127,8 +139,14 @@ rm -f "$build_log"
 first=1
 code=0
 while [ -z "$stopping" ]; do
-  scripts/sitl.sh start --name "$sitl" --params docker/sitl/params/copter-tailsitter.parm \
-    --fdm-address 127.0.0.1 --speedup 100 --publish-local "$port:8080" > /dev/null
+  sitl_args=(--name "$sitl" --params docker/sitl/params/copter-tailsitter.parm --fdm-address 127.0.0.1 --speedup 100)
+  if [ -n "$proxy_network" ]; then
+    sitl_args+=(--network "$proxy_network")
+    for e in "${proxy_env[@]}"; do sitl_args+=(--env "$e"); done
+  else
+    sitl_args+=(--publish-local "$port:8080")
+  fi
+  scripts/sitl.sh start "${sitl_args[@]}" > /dev/null
   # Stopped while SITL was starting: do not start the host at all.
   [ -n "$stopping" ] && break
   # In the background, so this script's traps run at once on Ctrl-C.
@@ -149,7 +167,10 @@ while [ -z "$stopping" ]; do
   if [ -n "$first" ] && [ -z "$stopping" ]; then
     first=''
     echo
-    if [ -n "$remote" ]; then
+    if [ -n "$proxy_network" ]; then
+      echo "  Remote mode: on Docker network $proxy_network, container port 8080, for the reverse proxy."
+      echo "  Open $origin$base_path and log in. One pilot at a time."
+    elif [ -n "$remote" ]; then
       echo "  Remote mode: the host listens on 127.0.0.1:$port$base_path; point the reverse proxy there."
       echo "  Open $origin$base_path and log in. One pilot at a time."
     else

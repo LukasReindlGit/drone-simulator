@@ -1,6 +1,6 @@
 // The flight loop in free-run pacing (docs/07-architecture.md section 4): step the physics for every
-// firmware frame and answer at once, no sleeping. The session state machine, real-time pacing and
-// the recorder come with #9; this is the minimal loop the headless closed-loop test needs.
+// firmware frame and answer at once, no sleeping. The minimal loop the headless closed-loop hover
+// test uses; the session (session.ts, #9) adds the state machine, pacing, crash events and the log.
 import type { FirmwareFrame, FirmwareLink, RcChannels } from "@drone-sim/firmware-ardupilot";
 import type { Environment, InitialState, Physics, TruthState } from "@drone-sim/physics";
 import type { PilotInput } from "@drone-sim/protocol";

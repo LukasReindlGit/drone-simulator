@@ -30,3 +30,6 @@ jobs:
       # Closed-loop hover of the X-wing tailsitter on the same image (built above, so cached):
       # free-run, asserts altitude, attitude and no crash (#6).
       - run: scripts/sitl-hover.sh
+      # The session on the same image: hover, then SITL is killed mid-flight; expects
+      # failed(sitl_exited), the physics frozen and a complete flight log (#9).
+      - run: scripts/sitl-session.sh

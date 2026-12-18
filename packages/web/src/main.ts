@@ -26,6 +26,7 @@ import {
 } from "./pilot-input.js";
 import { type ColorName, css } from "./theme.js";
 import { setOutlineResolution } from "./toon.js";
+import { TouchUi } from "./touch-ui.js";
 import { ShadowBlob, World } from "./world.js";
 
 /** What the end-to-end tests read; also handy in the browser's console. */
@@ -40,7 +41,7 @@ interface DebugInfo {
   aircraft: string | undefined;
   session: SessionMessage | undefined;
   pilotMessagesSent: number;
-  /** The keyboard or gamepad throttle last sent, 0..1. */
+  /** The throttle last sent (keyboard, gamepad or touch), 0..1. */
   throttle: number | undefined;
   camera: CameraView;
   resetsSent: number;
@@ -162,6 +163,8 @@ function onMessage(m: HostMessage): void {
 // there, and the host then treats the silence as a lost pilot link, as it should).
 const controller = new PilotController();
 const messages = new PilotMessageFactory();
+// Two on-screen sticks, on touch devices or when the pilot switches them on (#26).
+const touchUi = new TouchUi();
 let socket: WebSocket | undefined;
 const pilotUi = {
   source: field("pilot-source"),
@@ -190,11 +193,26 @@ for (const row of MAPPING) {
   tr.append(keys, what, pad);
   pilotUi.mapping.append(tr);
 }
-pilotUi.arm.addEventListener("click", () => controller.setArmed(true));
-pilotUi.disarm.addEventListener("click", () => controller.setArmed(false));
-for (const button of pilotUi.modes.querySelectorAll<HTMLButtonElement>("button")) {
-  button.addEventListener("click", () => controller.setMode(Number(button.dataset.mode)));
+const touchButtons = {
+  arm: field("touch-arm"),
+  disarm: field("touch-disarm"),
+  modes: field("touch-modes"),
+};
+// The panel's buttons and the touch layout's act on the same switches.
+for (const [arm, disarm] of [
+  [pilotUi.arm, pilotUi.disarm],
+  [touchButtons.arm, touchButtons.disarm],
+] as const) {
+  arm.addEventListener("click", () => controller.setArmed(true));
+  disarm.addEventListener("click", () => controller.setArmed(false));
 }
+for (const group of [pilotUi.modes, touchButtons.modes]) {
+  for (const button of group.querySelectorAll<HTMLButtonElement>("button")) {
+    button.addEventListener("click", () => controller.setMode(Number(button.dataset.mode)));
+  }
+}
+field("touch-camera").addEventListener("click", () => switchCamera());
+field("touch-reset").addEventListener("click", () => reset());
 
 let cameraView: CameraView = "chase";
 function switchCamera(): void {
@@ -211,6 +229,7 @@ function reset(): void {
   socket.send(encodeMessage({ v: PROTOCOL_VERSION, type: "reset" }));
   debug.resetsSent++;
   controller.resetSwitches();
+  touchUi.sticks.resetThrottle();
   resetting = true;
   updateHud();
   // A host that does not restart (one without resets) must not leave the page silent for good.
@@ -236,7 +255,10 @@ function sendPilot(): void {
   const now = performance.now();
   const dtS = Math.min(0.2, (now - lastPilotMs) / 1000);
   lastPilotMs = now;
-  const input = controller.read(navigator.getGamepads(), dtS);
+  const touch = touchUi.on
+    ? { ...touchUi.sticks.value(), active: touchUi.sticks.active }
+    : undefined;
+  const input = controller.read(navigator.getGamepads(), dtS, touch);
   if (input === undefined) {
     // The gamepad went away: send nothing, so the host's failsafe takes over.
     pilotUi.source.textContent = "gamepad lost: press a key to fly with the keyboard";
@@ -246,10 +268,18 @@ function sendPilot(): void {
   pilotUi.source.textContent = controller.source;
   pilotUi.throttle.style.height = `${Math.round(input.throttle * 100)}%`;
   pilotUi.throttleText.textContent = `${Math.round(input.throttle * 100)}%`;
-  pilotUi.arm.dataset.active = String(input.buttons.arm);
-  pilotUi.disarm.dataset.active = String(!input.buttons.arm);
-  for (const button of pilotUi.modes.querySelectorAll<HTMLButtonElement>("button")) {
-    button.dataset.active = String(Number(button.dataset.mode) === input.buttons.mode);
+  touchUi.render();
+  for (const [arm, disarm] of [
+    [pilotUi.arm, pilotUi.disarm],
+    [touchButtons.arm, touchButtons.disarm],
+  ] as const) {
+    arm.dataset.active = String(input.buttons.arm);
+    disarm.dataset.active = String(!input.buttons.arm);
+  }
+  for (const group of [pilotUi.modes, touchButtons.modes]) {
+    for (const button of group.querySelectorAll<HTMLButtonElement>("button")) {
+      button.dataset.active = String(Number(button.dataset.mode) === input.buttons.mode);
+    }
   }
   if (socket?.readyState === WebSocket.OPEN && !resetting) {
     socket.send(messages.next(input));

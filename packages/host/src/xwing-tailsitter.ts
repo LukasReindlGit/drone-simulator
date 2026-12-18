@@ -1,7 +1,9 @@
-// A hardcoded SimModel of a small X-wing tailsitter for the headless closed-loop hover (#6). It
-// stands in for what `design` will compile from an aircraft file (#7, #8). The numbers are
-// illustrative values of plausible size for a 0.52 m, 0.7 kg foam X-wing with four 5" propellers on
-// 4S, not measurements; each one says where it comes from.
+// A hardcoded SimModel of a small X-wing tailsitter, flown by the first headless closed-loop hover
+// (#6) with the firmware's default motor model and rate gains. Since #27 the hover flies the
+// compiled example aircraft instead, and this model is the firmware profile's reference airframe
+// (REFERENCE_AIRFRAME in firmware-ardupilot): the profile scales its parameters from it. The
+// numbers are illustrative values of plausible size for a 0.52 m, 0.7 kg foam X-wing with four 5"
+// propellers on 4S, not measurements; each one says where it comes from.
 import type { BatteryModel, ContactPoint, Curve, Rotor, SimModel, Vec3 } from "@drone-sim/design";
 import { type InitialState, quatFromAxisAngle } from "@drone-sim/physics";
 

@@ -43,9 +43,9 @@ scripts/sitl-hover.sh                                    # build + start + close
 ```
 
 `scripts/sitl-hover.sh` starts SITL with `params/copter-tailsitter.parm` and `--speedup 100`, then flies
-the hardcoded X-wing tailsitter in free-run (`packages/host/src/hover-sitl.test.ts`). The parameter file
-is what the `ardupilot-copter-tailsitter` firmware profile writes for that aircraft; a unit test fails
-if the two differ. Without a large `--speedup`, SITL paces itself to real time even in lockstep.
+the example X-wing tailsitter, compiled from `examples/x-wing-tailsitter/aircraft.yaml`, in free-run
+(`packages/host/src/hover-sitl.test.ts`). The parameter file is what the `ardupilot-copter-tailsitter`
+firmware profile writes for that aircraft; a unit test fails if the two differ. Without a large `--speedup`, SITL paces itself to real time even in lockstep.
 
 `start` always runs SITL with:
 

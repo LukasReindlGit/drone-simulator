@@ -19,6 +19,8 @@ export const HOVER_MODE_NAME = "QLOITER";
 
 /** Stick centre of the throttle: in QHOVER and QLOITER the firmware holds height there (ArduPlane Q modes). */
 export const THROTTLE_HOLD = 0.5;
+/** Throttle while the motors start: the stick down, which the firmware's arming check accepts. */
+export const ARM_THROTTLE = 0;
 /** Take-off target, m above the ground (the issue: "about 3 m"). */
 export const TAKEOFF_HEIGHT_M = 3;
 /** The take-off is done this close to the target height, m (the climb has slowed to a crawl by then). */
@@ -189,6 +191,9 @@ export class FlightAssist {
    * "no opinion" (the hold position).
    */
   throttle(heightM: number | undefined): number | undefined {
+    // Arming happens with the throttle stick down, as the advanced controls do (the real firmware
+    // refused at the centre: "Throttle (RC3) is not neutral", flown on SITL).
+    if (this.phase === "starting") return ARM_THROTTLE;
     return this.phase === "climbing" ? climbThrottle(heightM ?? 0) : undefined;
   }
 
@@ -198,10 +203,10 @@ export class FlightAssist {
       case "idle":
         if (this.failure !== undefined) return this.failure;
         if (!o.flying) return "Getting the simulator ready...";
+        // After a landing the firmware reports "not ready" for a moment; Take off waits for it.
+        if (this.landedMessage) return "Landed. Press T to take off again.";
         if (!o.readyToArm) return "Getting ready... almost there.";
-        return this.landedMessage
-          ? "Landed. Press T to take off again."
-          : "Ready. Press T to take off.";
+        return "Ready. Press T to take off.";
       case "starting":
         return o.readyToArm ? "Starting motors..." : "Getting ready... almost there.";
       case "climbing":

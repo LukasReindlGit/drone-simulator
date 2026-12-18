@@ -72,6 +72,8 @@ describe("FlightAssist", () => {
     // again by itself when the firmware has not armed).
     expect(a.update(ground, 0.02)).toEqual({ arm: true, modeSwitch: HOVER_MODE_SWITCH });
     expect(a.update(ground, 0.02)).toEqual({ arm: true, modeSwitch: HOVER_MODE_SWITCH });
+    // The throttle stick is down while the motors start (the firmware refuses to arm otherwise).
+    expect(a.throttle(0)).toBe(0);
     // Armed but still in the old mode: keeps asking.
     expect(a.update(obs({ armed: true, mode: "QHOVER" }), 0.02).arm).toBe(true);
     expect(a.phase).toBe("starting");
@@ -144,6 +146,8 @@ describe("FlightAssist", () => {
     });
     expect(a.phase).toBe("idle");
     expect(a.text(ground)).toBe("Landed. Press T to take off again.");
+    // The firmware says "not ready" for a while after landing: the pilot still reads "Landed".
+    expect(a.text(obs({ readyToArm: false }))).toBe("Landed. Press T to take off again.");
   });
 
   test("land: the motors are switched off when the firmware has not, after a few seconds down", () => {

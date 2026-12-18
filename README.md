@@ -21,7 +21,9 @@ The first start compiles ArduPilot into a Docker image, which takes 10 to 20 min
 ssh -N -L 8765:127.0.0.1:8765 you@example.com
 ```
 
-**Flying.** The keys are shown on the page:
+**Flying, beginner mode (the default).** Wait until the page says *Ready*, then press **Take off** (key `T`). It starts the motors, climbs to about 3 m and holds there. `W` / `S` go up and down (let go and it holds its height), `A` / `D` turn, the arrow keys move it, and **Land** (`L`) brings it down gently. On a phone the same buttons are on the screen, the left stick goes up and down and turns, the right stick moves. `C` changes the view, `R` starts over on the pad.
+
+**Flying, advanced controls.** The *Advanced controls* switch (remembered) shows the full pilot panel and these keys:
 
 | Key | What it does |
 |---|---|
@@ -49,7 +51,7 @@ What remote mode does:
 - **A login page.** The password check takes the same time whatever you type. Each client address gets one attempt per second. After 5 wrong passwords that address is locked out for 30 s, then 60 s, 120 s and so on up to an hour per further failure. IPv6 addresses count per /64.
 - **A signed session cookie** (`HttpOnly`, `Secure`, `SameSite=Strict`, 12 hours) and a *Log out* button. A login survives the restart that `R` does, but changing the password ends every login.
 - **Every page, file and the WebSocket need the login**, and the WebSocket and the login form must come from the configured origin.
-- **One pilot at a time.** SITL is heavy and shares the server with other apps. Anyone else who logs in sees *"Someone else is flying right now"*, and their page tries again every few seconds. Opening the page again with the same login (a reload, another tab) takes over the flight.
+- **One pilot at a time.** SITL is heavy and shares the server with other apps. There is one shared password, so every login is the owner: a new login (a reload, another tab, another device) takes over the flight, and the older page says *"You were replaced"*. Without the password nobody connects.
 - **Strict security headers** on every response: a Content-Security-Policy with no inline scripts or styles, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, cross-origin isolation headers, a `Permissions-Policy`, and HSTS.
 
 1. Create the password file outside the repository, readable by you only:

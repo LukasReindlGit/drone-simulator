@@ -411,7 +411,10 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
         expect(await p.evaluate("document.body.dataset.touch")).toBe("true");
         expect(d?.beginner).toBe(true);
         expect(await p.locator("#touch-buttons").isVisible()).toBe(false);
-        expect(await p.locator("#touch-takeoff").isEnabled()).toBe(true);
+        expect(
+          await p.locator("#touch-takeoff").isEnabled(),
+          `Take off enabled; phase ${d?.assistPhase}, session ${JSON.stringify(d?.session)}`,
+        ).toBe(true);
         expect(await p.locator("#touch-land").isEnabled()).toBe(false);
         for (const id of ["touch-takeoff", "touch-land"]) {
           const box = await p.locator(`#${id}`).boundingBox();

@@ -1,6 +1,13 @@
 // Skeleton templates, mass properties, SimModel compiler. No I/O. See docs/07-architecture.md.
 
 export {
+  maxLiftCoefficient,
+  neutralPointX,
+  type StaticMargin,
+  smallestStaticMargin,
+  stallSpeedMps,
+} from "./aero-analysis.js";
+export {
   type AeroGrid,
   type AeroReference,
   type AeroTables,

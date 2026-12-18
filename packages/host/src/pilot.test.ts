@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { HoverScript } from "./pilot.js";
+import { HoverScript, TransitionScript } from "./pilot.js";
 
 /** Runs the script at 100 Hz with a scripted height; returns the inputs by time. */
 function fly(script: HoverScript, until: number, height: (t: number) => number) {
@@ -100,5 +100,90 @@ describe("HoverScript", () => {
     expect(at(2.75)).toMatchObject({ pitch: 0, yaw: 0 });
     expect(s.phaseStartS.descend).toBeCloseTo(c0 + 3, 1);
     expect(at(3.1)).toMatchObject({ pitch: 0, yaw: 0, roll: 0, throttle: 0.35 });
+  });
+});
+
+describe("TransitionScript", () => {
+  const modes = { hover: 0, plane: 3, land: 2 };
+
+  test("arm, climb, hover, tip over, cruise, level, tip back, hover, land, disarm", () => {
+    let t = 0;
+    // Climbs 2 m/s from 3 s to 10 m at 8 s; tips over from 10 s (60° at 11.5 s), flies level
+    // (90°) until the script switches back at 14.5 s, then pitches up 40°/s (20° at 16.25 s);
+    // descends 5 m/s from 18.25 s (on the ground at 20.25 s).
+    const height = () =>
+      t < 3 ? 0 : t < 18.25 ? Math.min(10, (t - 3) * 2) : Math.max(0, 10 - (t - 18.25) * 5);
+    const tilt = () =>
+      t < 10
+        ? 0
+        : t < 14.5
+          ? Math.min(90, (60 * (t - 10)) / 1.5)
+          : Math.max(0, 90 - 40 * (t - 14.5));
+    const s = new TransitionScript({
+      heightM: height,
+      tiltDeg: tilt,
+      armAtS: 1,
+      modes,
+      targetHeightM: 10,
+      hoverS: 2,
+      cruiseS: 1,
+      levelS: 2,
+    });
+    const inputs: { t: number; phase: string; mode: number; throttle: number; arm: boolean }[] = [];
+    for (let i = 0; i <= 3000; i++) {
+      t = i / 100;
+      const p = s.latest(t);
+      inputs.push({
+        t,
+        phase: s.phase,
+        mode: p.buttons.mode,
+        throttle: p.throttle,
+        arm: p.buttons.arm,
+      });
+    }
+    const at = (x: number) => inputs[Math.round(x * 100)];
+    const start = s.phaseStartS;
+    expect(start.arm).toBe(1);
+    expect(start.climb).toBe(3);
+    expect(start.hover).toBeCloseTo(8, 1);
+    expect(start.forward).toBeCloseTo(10, 1);
+    expect(start.cruise).toBeCloseTo(11.5, 1);
+    expect(start.level).toBeCloseTo(12.5, 1);
+    expect(start.back).toBeCloseTo(14.5, 1);
+    expect(start.rehover).toBeCloseTo(16.25, 1);
+    expect(start.land).toBeCloseTo(18.25, 1);
+    // Below 5 cm at 20.24 s, landed 1 s later, disarmed 2 s after that.
+    expect(start.landed).toBeCloseTo(21.24, 1);
+    expect(start.disarmed).toBeCloseTo(23.24, 1);
+    expect(s.forwardTimedOut).toBe(false);
+    // The mode switch: hover mode until the plane mode, which covers forward, cruise and level.
+    expect(at(9)).toMatchObject({ phase: "hover", mode: 0, throttle: 0.5, arm: true });
+    expect(at(10.5)).toMatchObject({ phase: "forward", mode: 3, throttle: 0.5 });
+    expect(at(12)).toMatchObject({ phase: "cruise", mode: 3, throttle: 0.5 });
+    expect(at(14)).toMatchObject({ phase: "level", mode: 3, throttle: 0.5 });
+    expect(at(15)).toMatchObject({ phase: "back", mode: 0, throttle: 0.5 });
+    expect(at(17)).toMatchObject({ phase: "rehover", mode: 0, throttle: 0.5 });
+    expect(at(19)).toMatchObject({ phase: "land", mode: 2 });
+    expect(at(25)).toMatchObject({ phase: "disarmed", mode: 2, throttle: 0, arm: false });
+  });
+
+  test("no tip-over within the timeout: back to hover, flagged", () => {
+    const s = new TransitionScript({
+      heightM: () => 10,
+      tiltDeg: () => 0,
+      armAtS: 0,
+      modes,
+      targetHeightM: 10,
+      hoverS: 1,
+      cruiseS: 1,
+      levelS: 1,
+      forwardTimeoutS: 5,
+    });
+    for (let i = 0; i <= 1500; i++) s.latest(i / 100);
+    // Armed at 0, climbing at 2 s (already at the height), hover 2..3 s, forward 3..8 s.
+    expect(s.phaseStartS.forward).toBeCloseTo(3, 1);
+    expect(s.phaseStartS.back).toBeCloseTo(8, 1);
+    expect(s.forwardTimedOut).toBe(true);
+    expect(s.phaseStartS.cruise).toBeUndefined();
   });
 });

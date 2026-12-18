@@ -16,7 +16,9 @@ import {
 import { describe, expect, test } from "vitest";
 import { crashReason, detectCrash } from "./crash.js";
 import {
+  compileBakedExample,
   compileExampleAircraft,
+  findExampleAeroBake,
   loadExampleAircraft,
   tailsitterRestHeightM,
   tailsitterSpawn,
@@ -42,10 +44,11 @@ describe("examples/x-tail-tailsitter (the default example)", () => {
     // Parts and the hand-entered structure: 0.202 + 0.02 + 4 · 0.0164 + 4 · 0.005 + 0.71
     // = 1.0176 kg; the motors at the tail tips' leading edge, x = -0.45 + 0.06 = -0.39, the flap
     // servos (#35) on the hinge line, x = -0.45 + 0.35 · 0.06 = -0.429:
-    // x = (0.202 · -0.17 + 0.02 · -0.26 + 0.0656 · -0.39 + 0.02 · -0.429 + 0.71 · -0.267) / 1.0176
-    //   = -0.263274 / 1.0176 = -0.2587205.
+    // battery and flight controller in the front of the fuselage since #36:
+    // x = (0.202 · -0.065 + 0.02 · -0.12 + 0.0656 · -0.39 + 0.02 · -0.429 + 0.71 · -0.245) / 1.0176
+    //   = -0.223644 / 1.0176 = -0.2197759.
     expect(model.massKg).toBeCloseTo(1.0176, 12);
-    expect(model.cgBody[0]).toBeCloseTo(-0.2587205, 6);
+    expect(model.cgBody[0]).toBeCloseTo(-0.2197759, 6);
     expect(model.cgBody[1]).toBeCloseTo(0, 12);
     expect(model.cgBody[2]).toBeCloseTo(0, 12);
     // Four flaps, each with its servo.
@@ -54,6 +57,17 @@ describe("examples/x-tail-tailsitter (the default example)", () => {
     // inside the rotors, the test on the battery's 4 cells and up to full throttle.
     expect(warnings).toEqual([]);
   });
+
+  test.skipIf(findExampleAeroBake().status !== "current")(
+    "with its aero bake: the CG is behind the neutral point, and the compiler says so (#36)",
+    () => {
+      const { warnings } = compileBakedExample();
+      expect(warnings.map((w) => w.code)).toEqual(["cg-behind-neutral-point"]);
+      // The quick bake's neutral point at 20 m/s is near x = -0.205 (docs/08): the CG at -0.220 is
+      // about 1.5 cm behind it.
+      expect(warnings[0]?.message).toMatch(/the CG \(x -0\.220 m\) is 1\.\d cm behind/);
+    },
+  );
 
   test("hovers inside the measured thrust table, and the profile accepts it", () => {
     const { model } = compileExampleAircraft();
@@ -66,8 +80,8 @@ describe("examples/x-tail-tailsitter (the default example)", () => {
   });
 
   test("rest height: the CG above the tail tips", () => {
-    // Tail tips' trailing edges at -0.45 m, CG at -0.2587205 m.
-    expect(tailsitterRestHeightM(compileExampleAircraft().model)).toBeCloseTo(0.1912795, 6);
+    // Tail tips' trailing edges at -0.45 m, CG at -0.2197759 m.
+    expect(tailsitterRestHeightM(compileExampleAircraft().model)).toBeCloseTo(0.2302241, 6);
   });
 
   test("stands upright on its tail tips at the spawn point with the motors off", () => {

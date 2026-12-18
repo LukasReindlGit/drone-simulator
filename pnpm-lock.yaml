@@ -59,6 +59,9 @@ importers:
 
   packages/firmware-ardupilot:
     dependencies:
+      '@drone-sim/design':
+        specifier: workspace:*
+        version: link:../design
       '@drone-sim/physics':
         specifier: workspace:*
         version: link:../physics

@@ -5,6 +5,7 @@
 // comments at each one. docs/07-architecture.md sections 3, 4 and 5.
 import { interpolate, type SimModel, STANDARD_GRAVITY_MPS2, type Vec3 } from "@drone-sim/physics";
 import type { PilotInput } from "@drone-sim/protocol";
+import { fixedWing } from "./fixed-wing.js";
 import type { RcChannels } from "./link.js";
 import type { OutputMap } from "./outputs.js";
 import type { ParamSet } from "./params.js";
@@ -28,7 +29,13 @@ export interface FirmwareProfile {
 }
 
 /** ArduPlane flight mode numbers (ArduPlane/mode.h, `Mode::Number`). */
-export const PLANE_MODE = { QSTABILIZE: 17, QHOVER: 18, QLOITER: 19, QLAND: 20 } as const;
+export const PLANE_MODE = {
+  CRUISE: 7,
+  QSTABILIZE: 17,
+  QHOVER: 18,
+  QLOITER: 19,
+  QLAND: 20,
+} as const;
 
 /**
  * The flight mode switch (RC5), as a 3-position switch at 1000, 1500 and 2000 µs. ArduPilot
@@ -40,7 +47,13 @@ export const MODE_SWITCH = [
   { mode: "QHOVER", pwmUs: 1000 },
   { mode: "QLOITER", pwmUs: 1500 },
   { mode: "QLAND", pwmUs: 2000 },
+  // Fixed-wing flight (#36): FLTMODE2, the band 1231..1360 µs, at its middle. Not a position of the
+  // 3-position switch: the scripted transition test selects it, a "Fly like a plane" button later.
+  { mode: "CRUISE", pwmUs: 1295 },
 ] as const;
+
+/** The `PilotInput.buttons.mode` value that selects CRUISE: its index in `MODE_SWITCH`. */
+const PLANE_POSITION = 3;
 
 /** RC channel numbers (1-based), ArduPilot's RCMAP defaults plus the two switches. */
 export const RC_CHANNEL = { roll: 1, pitch: 2, throttle: 3, yaw: 4, mode: 5, arm: 6 } as const;
@@ -437,6 +450,34 @@ function flapParams(model: SimModel): [string, number][] {
 }
 
 /**
+ * Plane flight (#36): CRUISE on FLTMODE2 and the fixed-wing parameters from the aero tables
+ * (`fixedWing`, fixed-wing.ts), or FLTMODE2 = QHOVER for a model without tables.
+ * - CRUISE (mode 7): the plane holds altitude, heading and AIRSPEED_CRUISE with centred sticks.
+ *   On FLTMODE2 (RC5 1231..1360 µs, `MODE_SWITCH`), not a position of the 3-position switch.
+ * - ARSPD_USE 1: TECS flies on the airspeed sensor (SITL's simulated pitot); without it the
+ *   firmware estimates the airspeed from the ground speed and its wind estimate.
+ * - AIRSPEED_MIN, _CRUISE, _MAX and TRIM_THROTTLE: `fixedWing`, with the profile's motor model, so
+ *   TRIM_THROTTLE is the thrust demand the firmware turns into the cruise command.
+ * - Q_TAILSIT_RAT_FW 50 °/s: the parameter's declared default, written out because the firmware
+ *   replaces an unset value with Q_TAILSIT_ANGLE / (Q_TRANSITION_MS / 2) = 45 / 2.5 = 18 °/s
+ *   (Tailsitter::setup). At 18 °/s the aircraft sinks through 2.5 s of tipping over before its
+ *   wings carry it; Q_TAILSIT_RAT_VT is 50 °/s by default too, so both transitions pitch alike.
+ */
+function planeParams(model: SimModel, motor: MotorModel): [string, number][] {
+  if (model.aero === undefined) return [["FLTMODE2", PLANE_MODE.QHOVER]];
+  const fw = fixedWing(model, (c) => actuatorToThrust(c, motor), motor.spinMax);
+  return [
+    ["FLTMODE2", PLANE_MODE.CRUISE],
+    ["ARSPD_USE", 1],
+    ["AIRSPEED_MIN", fw.airspeedMin],
+    ["AIRSPEED_CRUISE", fw.airspeedCruise],
+    ["AIRSPEED_MAX", fw.airspeedMax],
+    ["TRIM_THROTTLE", fw.trimThrottlePct],
+    ["Q_TAILSIT_RAT_FW", 50],
+  ];
+}
+
+/**
  * The parameters, in groups. Values not listed keep the firmware's defaults of the pinned release.
  * Every value is either required by the frame or chosen to match the physics model; the comments
  * say which.
@@ -515,7 +556,9 @@ function tailsitterParams(model: SimModel): [string, number][] {
     // still selects a sensible mode.
     ["FLTMODE_CH", RC_CHANNEL.mode],
     ["FLTMODE1", PLANE_MODE.QHOVER],
-    ["FLTMODE2", PLANE_MODE.QHOVER],
+    // Plane flight (#36) only with aero tables: without them nothing says how it flies on its
+    // wings, and FLTMODE2 repeats QHOVER as before.
+    ...planeParams(model, motor),
     ["FLTMODE3", PLANE_MODE.QLOITER],
     ["FLTMODE4", PLANE_MODE.QLOITER],
     ["FLTMODE5", PLANE_MODE.QLAND],
@@ -566,8 +609,13 @@ export const COPTER_TAILSITTER: FirmwareProfile = {
    * pitch back (nose up), throttle up and yaw right.
    */
   rc(p) {
+    // The 3-position switch clamps (any position past it is QLAND, as before #36); CRUISE only
+    // on its own index, so a stray large mode value never selects plane flight.
+    const position = Math.round(p.buttons.mode);
     const mode =
-      MODE_SWITCH[Math.min(MODE_SWITCH.length - 1, Math.max(0, Math.round(p.buttons.mode)))];
+      position === PLANE_POSITION
+        ? MODE_SWITCH[PLANE_POSITION]
+        : MODE_SWITCH[Math.min(2, Math.max(0, position))];
     const ch: number[] = [];
     // Lost pilot link: a receiver in failsafe drives the throttle channel below the failsafe
     // threshold (THR_FS_VALUE) and the firmware's own throttle failsafe takes over. The other

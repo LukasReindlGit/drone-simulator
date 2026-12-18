@@ -15,6 +15,7 @@ import {
   rateGains,
   thrustToActuator,
 } from "./copter-tailsitter.js";
+import { fixedWing } from "./fixed-wing.js";
 import { validateOutputMap } from "./outputs.js";
 import { formatParamFile } from "./params.js";
 
@@ -353,9 +354,76 @@ describe("COPTER_TAILSITTER profile", () => {
 
   test("mode switch positions select FLTMODE1, 4 and 6 (ArduPilot's six PWM bands)", () => {
     // read_6pos_switch bands: <1231 → 1, 1491..1620 → 4, ≥1750 → 6.
-    expect(MODE_SWITCH.map((m) => m.pwmUs)).toEqual([1000, 1500, 2000]);
+    expect(MODE_SWITCH.slice(0, 3).map((m) => m.pwmUs)).toEqual([1000, 1500, 2000]);
     const p = Object.fromEntries(COPTER_TAILSITTER.params(HEAVY));
     expect([p.FLTMODE1, p.FLTMODE4, p.FLTMODE6]).toEqual([18, 19, 20]);
-    expect(MODE_SWITCH.map((m) => m.mode)).toEqual(["QHOVER", "QLOITER", "QLAND"]);
+    expect(MODE_SWITCH.slice(0, 3).map((m) => m.mode)).toEqual(["QHOVER", "QLOITER", "QLAND"]);
+  });
+
+  test("CRUISE (#36) at 1295 µs, FLTMODE2's band 1231..1360: plane flight only with aero tables", () => {
+    expect(MODE_SWITCH[3]).toEqual({ mode: "CRUISE", pwmUs: 1295 });
+    expect(COPTER_TAILSITTER.rc({ ...NEUTRAL_PILOT, buttons: { arm: false, mode: 3 } })[4]).toBe(
+      1295,
+    );
+    // Without tables FLTMODE2 repeats QHOVER and nothing of plane flight is written.
+    const without = Object.fromEntries(COPTER_TAILSITTER.params(HEAVY));
+    expect(without.FLTMODE2).toBe(18);
+    expect(without).not.toHaveProperty("AIRSPEED_MIN");
+    expect(without).not.toHaveProperty("TRIM_THROTTLE");
+  });
+
+  test("with aero tables: CRUISE on FLTMODE2 and the fixed-wing parameters of `fixedWing`", () => {
+    // C_L = 0.08/° up to 10° (C_L,max 0.8), C_D 0.05, S 0.1 m²; 2.5 kg at standard gravity, ISA
+    // sea level: V_s = √(2 · 24.517 / (1.225 · 0.1 · 0.8)) = 22.37 m/s, MIN ⌈26.85⌉ = 27,
+    // MAX ⌈40.5⌉ = 41. The rotors are 10 N each with 0.1 m propellers.
+    const flat = (f: (a: number) => number): number[][][] =>
+      [10, 20].map(() => [-20, 0, 20].map(() => [-90, -10, 0, 10, 20, 90].map(f)));
+    const cl = (a: number) =>
+      Math.abs(a) <= 10 ? 0.08 * a : Math.abs(a) <= 20 ? Math.sign(a) * 0.6 : 0;
+    const withAero: SimModel = {
+      ...HEAVY,
+      rotors: HEAVY.rotors.map((r) => ({ ...r, propDiameterM: 0.1 })),
+      aero: {
+        tables: {
+          format: "drone-sim/aero-tables",
+          version: 1,
+          level: "quick",
+          solver: "test",
+          inputHash: "test",
+          reference: { pointBody: [0, 0, 0], areaM2: 0.1, chordM: 0.1, spanM: 0.5 },
+          grid: {
+            alphaDeg: [-90, -10, 0, 10, 20, 90],
+            betaDeg: [-20, 0, 20],
+            airspeedMps: [10, 20],
+          },
+          coefficients: {
+            CL: flat(cl),
+            CD: flat(() => 0.05),
+            CY: flat(() => 0),
+            Cl: flat(() => 0),
+            Cm: flat(() => 0),
+            Cn: flat(() => 0),
+          },
+        },
+        panelAreaM2: 0.1,
+        washed: [],
+      },
+    };
+    const p = Object.fromEntries(COPTER_TAILSITTER.params(withAero));
+    const motor = motorModel(withAero);
+    const fw = fixedWing(withAero, (c) => actuatorToThrust(c, motor), motor.spinMax);
+    expect(fw.airspeedMin).toBe(27);
+    expect(fw.airspeedMax).toBe(41);
+    expect(p).toMatchObject({
+      FLTMODE2: 7,
+      ARSPD_USE: 1,
+      AIRSPEED_MIN: 27,
+      AIRSPEED_CRUISE: fw.airspeedCruise,
+      AIRSPEED_MAX: 41,
+      TRIM_THROTTLE: fw.trimThrottlePct,
+      Q_TAILSIT_RAT_FW: 50,
+    });
+    // TRIM_THROTTLE is the cruise command seen through the motor model, in percent.
+    expect(p.TRIM_THROTTLE).toBe(Math.round(100 * actuatorToThrust(fw.cruiseCommand, motor)));
   });
 });

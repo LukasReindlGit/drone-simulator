@@ -78,25 +78,72 @@ export function gravity(massKg: number): ForceSource {
 }
 
 /**
+ * Thrust of a propeller with air coming into its disc along the thrust axis at `axialMps` (the
+ * aircraft moving along its thrust axis), from the static thrust T₀ measured at the same command.
+ * Ideal actuator disc (momentum theory in axial flight; J. G. Leishman, Principles of Helicopter
+ * Aerodynamics, 2nd ed. (2006), chapter 2): the induced velocity is vᵢ = -V/2 + √(V²/4 + T/(2ρA))
+ * and the ideal power P = T·(V + vᵢ); in the static case P₀ = T₀·√(T₀/(2ρA)). Named approximation:
+ * the motor delivers the same power at the same command whatever the inflow, so T solves
+ * T·(V + vᵢ(T)) = P₀ (bisection, the left side grows with T). The thrust therefore falls as the
+ * aircraft speeds up along its axis, which static test data cannot show. For V ≤ 0 (descending
+ * into its own wake, vortex ring state) momentum theory does not hold and the static thrust is
+ * kept, as before.
+ */
+export function thrustInAxialFlowN(
+  staticThrustN: number,
+  discAreaM2: number,
+  densityKgPerM3: number,
+  axialMps: number,
+): number {
+  if (!(staticThrustN > 0) || !(axialMps > 0)) return staticThrustN;
+  const k = 1 / (2 * densityKgPerM3 * discAreaM2);
+  const power = staticThrustN * Math.sqrt(staticThrustN * k);
+  const vi = (t: number) => -axialMps / 2 + Math.sqrt((axialMps * axialMps) / 4 + t * k);
+  let lo = 0;
+  let hi = staticThrustN;
+  for (let i = 0; i < 48; i++) {
+    const mid = (lo + hi) / 2;
+    if (mid * (axialMps + vi(mid)) > power) hi = mid;
+    else lo = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
  * One motor with its propeller.
  * - Thrust T(c) and propeller torque Q(c) are read from the measured static curves.
  * - The thrust acts along the thrust axis at the rotor position: F = T·a, M = r × F with r from
  *   the CG (moment of a force about a point).
  * - The airframe feels the reaction to the motor torque, which in steady state equals the drag
  *   torque on the propeller (Newton's third law): M = -spin·Q·a.
- * Named approximations: static (zero inflow) thrust and torque, valid for hover; instant motor
- * response (no spin-up lag); no gyroscopic moment of the spinning propeller. The thrust does not
- * change with the airspeed: the propeller data are static tests only. The slipstream this thrust
- * blows over the wings is the aero source's prop wash (aero.ts, #15).
+ * - With air coming into the disc along the thrust axis (the aircraft flying forward on its
+ *   motors, #36) the thrust falls from the static value as momentum theory says
+ *   (`thrustInAxialFlowN`), with the axial speed of the rotor's own point, v_cg + ω × r. A rotor
+ *   without a propeller diameter keeps the static thrust.
+ * Named approximations: the torque stays the static one; flow across the disc (edgewise) is left
+ * out; instant motor response (no spin-up lag); no gyroscopic moment of the spinning propeller.
+ * The slipstream blown over the wings is the aero source's prop wash (aero.ts, #15), which still
+ * uses the static thrust.
  */
 export function rotorSource(rotor: Rotor, index: number, cgBody: Vec3): ForceSource {
   const arm = sub(rotor.positionBody, cgBody);
   const axis = rotor.thrustAxisBody;
+  const radius = (rotor.propDiameterM ?? 0) / 2;
+  const discAreaM2 = Math.PI * radius * radius;
   return {
     name: `rotor ${rotor.actuatorId}`,
-    wrench: (state, motorCommands) => {
+    wrench: (state, motorCommands, env) => {
       const c = motorCommands[index] ?? 0;
-      const thrustN = interpolate(rotor.thrustCurveN, c);
+      const staticN = interpolate(rotor.thrustCurveN, c);
+      let thrustN = staticN;
+      if (discAreaM2 > 0) {
+        const v = add(
+          rotateInverse(state.attitudeNedFrd, state.velocityNed),
+          cross(state.angularRateFrd, arm),
+        );
+        const axial = v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2];
+        thrustN = thrustInAxialFlowN(staticN, discAreaM2, env.airDensityKgPerM3, axial);
+      }
       const torqueNm = interpolate(rotor.torqueCurveNm, c);
       const forceFrd = scale(axis, thrustN);
       const reaction = scale(axis, -rotor.spin * torqueNm);

@@ -28,6 +28,15 @@ import { type ColorName, css } from "./theme.js";
 import { setOutlineResolution } from "./toon.js";
 import { TouchUi } from "./touch-ui.js";
 import { ShadowBlob, World } from "./world.js";
+import "./style.css";
+
+/**
+ * The host's WebSocket close codes (packages/host/src/gateway.ts): someone else flies; this login
+ * connected again elsewhere; the login ran out or logged out.
+ */
+const CLOSE_BUSY = 4000;
+const CLOSE_REPLACED = 4001;
+const CLOSE_LOGGED_OUT = 4002;
 
 /** What the end-to-end tests read; also handy in the browser's console. */
 interface DebugInfo {
@@ -47,6 +56,8 @@ interface DebugInfo {
   resetsSent: number;
   /** WebSocket connections opened (a reset restarts the host: one more). */
   connections: number;
+  /** Why the host turned the connection away (remote mode: someone else flies), if it did. */
+  linkMessage: string | undefined;
 }
 
 // The page's CSS takes its colours from the palette (index.html uses only these variables).
@@ -85,6 +96,7 @@ const debug: DebugInfo = {
   camera: "chase",
   resetsSent: 0,
   connections: 0,
+  linkMessage: undefined,
 };
 window.__droneSim = debug;
 
@@ -128,6 +140,8 @@ const cameraLabel = field("camera-label");
 function updateHud(): void {
   const text = hudText(connected, session, buffer.latest, debug.heightM);
   if (resetting) text.hint = "Resetting: a fresh flight controller on the pad…";
+  if (debug.linkMessage !== undefined) text.hint = debug.linkMessage;
+  document.body.dataset.link = debug.linkMessage === undefined ? "ok" : "busy";
   for (const key of Object.keys(hud) as (keyof typeof hud)[]) {
     if (hud[key].textContent !== text[key]) hud[key].textContent = text[key];
   }
@@ -289,12 +303,14 @@ function sendPilot(): void {
 setInterval(sendPilot, 1000 / PILOT_RATE_HZ);
 
 function connect(): void {
-  const url = new URL("/ws", location.href);
+  // Relative: under a path prefix (/sim/) the socket is /sim/ws.
+  const url = new URL("ws", location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(url);
   socket = ws;
   ws.addEventListener("open", () => {
     connected = true;
+    debug.linkMessage = undefined;
     debug.connections++;
     // A new connection may be a new host (after a reset): its flight starts over.
     buffer = new SnapshotBuffer();
@@ -311,12 +327,44 @@ function connect(): void {
       console.error("bad message from the host", e);
     }
   });
-  ws.addEventListener("close", () => {
+  ws.addEventListener("close", (event) => {
     connected = false;
+    if (event.code === CLOSE_BUSY) {
+      // Remote mode: one pilot at a time. Ask again now and then.
+      debug.linkMessage = event.reason || "Someone else is flying right now.";
+      updateHud();
+      setTimeout(connect, 5000);
+      return;
+    }
+    if (event.code === CLOSE_REPLACED) {
+      debug.linkMessage = "This login flies in another window now. Reload this page to fly here.";
+      updateHud();
+      return;
+    }
+    if (event.code === CLOSE_LOGGED_OUT) {
+      // The login ran out or logged out (in another tab, too): back to the login page.
+      location.assign("login");
+      return;
+    }
+    debug.linkMessage = undefined;
     updateHud();
     // The host may restart (a reset does that): try again.
     setTimeout(connect, 500);
   });
+}
+
+/** In remote mode (`auth` says so) the page offers a logout. */
+function showLogout(): void {
+  fetch("auth", { cache: "no-store" })
+    .then((r) => (r.ok ? (r.json() as Promise<{ remote?: boolean }>) : undefined))
+    .then(
+      (a) => {
+        if (a?.remote !== true) return;
+        field("logout").hidden = false;
+        field("touch-logout").hidden = false;
+      },
+      () => {},
+    );
 }
 
 function resize(): void {
@@ -376,5 +424,6 @@ function frame(): void {
 window.addEventListener("resize", resize);
 resize();
 updateHud();
+showLogout();
 connect();
 requestAnimationFrame(frame);

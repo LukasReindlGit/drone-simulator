@@ -55,9 +55,10 @@ too when a change touches the pilot input in `packages/web`, the gateway's pilot
 profile's `rc`/failsafe parameters. CI then runs
 `scripts/sitl-session.sh` (the session on SITL, with SITL killed mid-flight); run it too when a change
 touches the session (`packages/host/src/session*.ts`, `sitl-launcher.ts`) or the MAVLink client. CI last
-runs `scripts/fly-e2e.sh` (`scripts/fly.sh` flown with key events in a headless browser); run it too
-when a change touches `scripts/fly.sh`, the fly host (`packages/host/src/fly*.ts`, `external-sitl.ts`)
-or the flight page in `packages/web`.
+runs `scripts/fly-e2e.sh` (`scripts/fly.sh` flown with key events in a headless browser) and
+`scripts/fly-e2e.sh --remote` (the same behind the login of remote mode); run them too when a change
+touches `scripts/fly.sh`, the fly host (`packages/host/src/fly*.ts`, `external-sitl.ts`), the flight
+page in `packages/web`, or remote mode (`auth.ts`, the gateway's login handling).
 
 ## Git rules (enforced by `.claude/hooks/guard_git.py`)
 

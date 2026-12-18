@@ -3,10 +3,21 @@
 // about 60 Hz of simulation time, session changes, the aircraft) and keeps the latest pilot input
 // of the browser. It knows the session only through the callbacks below, and nothing about the
 // physics internals.
+//
+// Remote mode (#28, `GatewayOptions.remote`): every route and the WebSocket need a login (auth.ts),
+// the WebSocket and the login's POST must come from the configured origin, and one browser flies
+// at a time. Security headers and the URL path prefix apply in both modes.
 import { createReadStream, statSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+  STATUS_CODES,
+} from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import type { Duplex } from "node:stream";
 import type { SimModel, Skeleton } from "@drone-sim/design";
 import type { FirmwareFrame } from "@drone-sim/firmware-ardupilot";
 import type { TruthState } from "@drone-sim/physics";
@@ -23,7 +34,36 @@ import {
   type StateMessage,
 } from "@drone-sim/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
+import {
+  type Auth,
+  clientAddress,
+  LOGIN_CSS,
+  loginPage,
+  normalizeBasePath,
+  readCookie,
+  SESSION_COOKIE,
+  SESSION_LIFETIME_S,
+  type SessionInfo,
+  securityHeaders,
+  sessionCookie,
+} from "./auth.js";
 import type { SessionState } from "./session.js";
+
+/**
+ * WebSocket close code: another browser is flying (remote mode allows one). The reason says so; the
+ * page shows it and tries again later. 4000-4999 are for applications (RFC 6455 section 7.4.2).
+ */
+export const CLOSE_BUSY = 4000;
+/** WebSocket close code: the same login connected again (a reload, another tab); this one ends. */
+export const CLOSE_REPLACED = 4001;
+/** WebSocket close code: the login ran out or logged out; the page goes to the login. */
+export const CLOSE_LOGGED_OUT = 4002;
+/** What a browser that finds another one flying is told. */
+export const BUSY_REASON =
+  "Someone else is flying right now. One pilot at a time: try again later.";
+
+/** A login form is a few dozen bytes; anything much larger is not one. */
+const MAX_LOGIN_BODY_BYTES = 2048;
 
 /** Interval of the state snapshots, s of simulation time (about 60 Hz). */
 export const STATE_INTERVAL_S = 1 / 60;
@@ -139,6 +179,23 @@ export interface GatewayOptions {
   onReset?: () => void;
   /** Wall-clock time in ms; the pilot timeout counts in it. Default `performance.now`. Tests inject one. */
   now?: () => number;
+  /** URL path prefix the app is served under, e.g. `/sim/` behind a reverse proxy. Default `/`. */
+  basePath?: string;
+  /** Remote mode (#28): login, origin check, one browser at a time. Default: off (local use). */
+  remote?: RemoteAccess;
+  /** Interval of the WebSocket pings, ms: a browser that misses one is dropped. Default 5000. */
+  heartbeatMs?: number;
+  /** Failed logins, lockouts, refused connections: one line each, for the operator's log. */
+  onSecurityEvent?: (line: string) => void;
+}
+
+/** What remote mode needs (auth.ts: `remoteConfigFromEnv`, `Auth`). */
+export interface RemoteAccess {
+  auth: Auth;
+  /** The public origin, e.g. `https://example.com`: the WebSocket and the POSTs must come from it. */
+  origin: string;
+  /** Header the reverse proxy sets to the client's address; unset: the socket's peer. */
+  trustedProxyHeader?: string;
 }
 
 export class Gateway {
@@ -152,16 +209,51 @@ export class Gateway {
   private lastPilotSeq = Number.NEGATIVE_INFINITY;
   /** When (`now()`) the newest pilot message arrived; undefined before any. */
   private pilotAtMs: number | undefined;
+  /** `/` or a prefix such as `/sim/`. */
+  readonly basePath: string;
+  /** The login each connection was opened with (remote mode). */
+  private readonly logins = new WeakMap<WebSocket, SessionInfo>();
+  /** Connections that answered the last ping. */
+  private readonly alive = new WeakSet<WebSocket>();
+  private heartbeat: NodeJS.Timeout | undefined;
 
   constructor(private readonly o: GatewayOptions) {
-    this.server = createServer((req, res) => this.serveFile(req.url ?? "/", res));
-    this.server.on("upgrade", (req, socket, head) => {
-      if (new URL(req.url ?? "/", "http://x").pathname !== "/ws") {
-        socket.destroy();
+    this.basePath = normalizeBasePath(o.basePath);
+    this.server = createServer((req, res) => this.handle(req, res));
+    // A client that dawdles over its request is cut off.
+    this.server.requestTimeout = 30_000;
+    this.server.on("upgrade", (req, socket, head) => this.upgrade(req, socket, head));
+  }
+
+  private upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+    socket.on("error", () => socket.destroy());
+    if (pathOf(req.url) !== `${this.basePath}ws`) {
+      refuseUpgrade(socket, 404);
+      return;
+    }
+    let login: SessionInfo | undefined;
+    const remote = this.o.remote;
+    if (remote !== undefined) {
+      // A page of another site may open a WebSocket here, and the browser would send the cookie
+      // (SameSite does not cover every case): the origin decides.
+      if (req.headers.origin !== remote.origin) {
+        this.o.onSecurityEvent?.(
+          `refused a WebSocket from origin ${JSON.stringify(req.headers.origin ?? null)} (${this.address(req)})`,
+        );
+        refuseUpgrade(socket, 403);
         return;
       }
-      this.sockets.handleUpgrade(req, socket, head, (ws) => this.accept(ws));
-    });
+      login = remote.auth.verify(readCookie(req.headers.cookie, SESSION_COOKIE));
+      if (login === undefined) {
+        refuseUpgrade(socket, 401);
+        return;
+      }
+    }
+    this.sockets.handleUpgrade(req, socket, head, (ws) => this.accept(ws, login));
+  }
+
+  private address(req: IncomingMessage): string {
+    return clientAddress(req.headers, req.socket.remoteAddress, this.o.remote?.trustedProxyHeader);
   }
 
   /**
@@ -197,10 +289,38 @@ export class Gateway {
       });
     });
     const { port } = this.server.address() as AddressInfo;
-    return { port, url: `http://${this.o.host ?? "127.0.0.1"}:${port}/` };
+    // A browser that vanished without closing (a phone that went to sleep) is dropped, so it does
+    // not hold the one pilot's place in remote mode.
+    // A login that ran out ends its connection too.
+    this.heartbeat = setInterval(() => {
+      this.closeEndedLogins();
+      for (const ws of this.sockets.clients) {
+        if (!this.alive.has(ws)) {
+          ws.terminate();
+          continue;
+        }
+        this.alive.delete(ws);
+        ws.ping();
+      }
+    }, this.o.heartbeatMs ?? 5000);
+    this.heartbeat.unref();
+    return { port, url: `http://${this.o.host ?? "127.0.0.1"}:${port}${this.basePath}` };
+  }
+
+  /** Closes every connection whose login expired or logged out. */
+  private closeEndedLogins(): void {
+    const auth = this.o.remote?.auth;
+    if (auth === undefined) return;
+    for (const ws of this.sockets.clients) {
+      const login = this.logins.get(ws);
+      if (login !== undefined && ws.readyState === ws.OPEN && !auth.isValid(login)) {
+        ws.close(CLOSE_LOGGED_OUT, "Logged out.");
+      }
+    }
   }
 
   async close(): Promise<void> {
+    clearInterval(this.heartbeat);
     for (const ws of this.sockets.clients) ws.terminate();
     await new Promise<void>((r) => this.sockets.close(() => r()));
     await new Promise<void>((r) => {
@@ -249,12 +369,31 @@ export class Gateway {
     this.broadcast(stateMessage(truth, motors, this.o.realTimeFactor?.()), true);
   };
 
-  private accept(ws: WebSocket): void {
+  private accept(ws: WebSocket, login: SessionInfo | undefined): void {
+    this.alive.add(ws);
+    ws.on("pong", () => this.alive.add(ws));
+    if (login !== undefined) {
+      // Remote mode: one browser flies. The same login connecting again (a reload, the phone back
+      // from sleep) takes over; anyone else is told to wait.
+      for (const other of this.sockets.clients) {
+        if (other === ws || other.readyState !== other.OPEN) continue;
+        if (this.logins.get(other)?.id === login.id) {
+          other.close(CLOSE_REPLACED, "This login connected again elsewhere.");
+        } else {
+          this.o.onSecurityEvent?.("refused a second browser: one pilot at a time");
+          ws.close(CLOSE_BUSY, BUSY_REASON);
+          return;
+        }
+      }
+      this.logins.set(ws, login);
+    }
     // A browser that connects now sees the aircraft and the session at once.
     if (this.aircraft !== undefined) ws.send(encodeMessage(this.aircraft.message));
     ws.send(encodeMessage(sessionMessage(this.sessionState, this.status)));
     let lastSeq = Number.NEGATIVE_INFINITY;
     ws.on("message", (data, isBinary) => {
+      // A connection that is being closed (replaced by a newer one) no longer flies.
+      if (ws.readyState !== ws.OPEN) return;
       try {
         if (isBinary) throw new Error("binary messages are not part of protocol v1");
         const m = parseMessage(data.toString("utf8"));
@@ -296,16 +435,167 @@ export class Gateway {
     }
   }
 
-  private serveFile(url: string, res: import("node:http").ServerResponse): void {
-    const root = resolve(this.o.staticDir);
+  private handle(req: IncomingMessage, res: ServerResponse): void {
+    for (const [name, value] of Object.entries(securityHeaders(this.o.remote !== undefined))) {
+      res.setHeader(name, value);
+    }
     let pathname: string;
     try {
-      pathname = decodeURIComponent(new URL(url, "http://x").pathname);
+      pathname = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
     } catch {
-      res.writeHead(400).end("bad request");
+      text(res, 400, "bad request");
       return;
     }
-    const file = resolve(join(root, normalize(pathname === "/" ? "/index.html" : pathname)));
+    const base = this.basePath;
+    if (base !== "/" && pathname === base.slice(0, -1)) {
+      res.writeHead(308, { location: base }).end();
+      return;
+    }
+    if (!pathname.startsWith(base)) {
+      text(res, 404, "not found");
+      return;
+    }
+    // The path below the prefix: "" for the page itself.
+    const rest = pathname.slice(base.length);
+    if (this.o.remote !== undefined && this.handleRemote(this.o.remote, rest, req, res)) return;
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.setHeader("allow", "GET, HEAD");
+      text(res, 405, "method not allowed");
+      return;
+    }
+    if (rest === "auth") {
+      // Locally there is no login (and so no logout button on the page).
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(req.method === "HEAD" ? undefined : JSON.stringify({ remote: false }));
+      return;
+    }
+    this.serveFile(rest, req.method === "HEAD", res);
+  }
+
+  /**
+   * Remote mode's routes (`login`, `login.css`, `logout`, `auth`) and the login check in front of
+   * everything else. Returns true if the request was answered here.
+   */
+  private handleRemote(
+    remote: RemoteAccess,
+    rest: string,
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): boolean {
+    const method = req.method ?? "GET";
+    const read = method === "GET" || method === "HEAD";
+    const login = remote.auth.verify(readCookie(req.headers.cookie, SESSION_COOKIE));
+    if (rest === "login.css" && read) {
+      res.writeHead(200, {
+        "content-type": "text/css; charset=utf-8",
+        "cache-control": "no-cache",
+      });
+      res.end(method === "HEAD" ? undefined : LOGIN_CSS);
+      return true;
+    }
+    if (rest === "login") {
+      if (read && login !== undefined) {
+        res.writeHead(303, { location: this.basePath, "cache-control": "no-store" }).end();
+      } else if (read) {
+        page(res, 200, loginPage());
+      } else if (method === "POST") {
+        this.login(remote, req, res);
+      } else {
+        res.setHeader("allow", "GET, HEAD, POST");
+        text(res, 405, "method not allowed");
+      }
+      return true;
+    }
+    if (rest === "logout") {
+      if (method !== "POST") {
+        res.setHeader("allow", "POST");
+        text(res, 405, "method not allowed");
+      } else if (req.headers.origin !== remote.origin) {
+        text(res, 403, "wrong origin");
+      } else {
+        if (login !== undefined) {
+          remote.auth.revoke(login);
+          this.closeEndedLogins();
+        }
+        res.setHeader("set-cookie", sessionCookie("", this.basePath, 0));
+        res.writeHead(303, { location: `${this.basePath}login`, "cache-control": "no-store" });
+        res.end();
+      }
+      return true;
+    }
+    if (login === undefined) {
+      // The page itself sends a person to the login; anything else is simply refused.
+      if (read && (rest === "" || rest === "index.html")) {
+        res.writeHead(303, { location: `${this.basePath}login`, "cache-control": "no-store" });
+        res.end();
+      } else {
+        text(res, 401, "log in first");
+      }
+      return true;
+    }
+    if (rest === "auth" && read) {
+      // The page asks this to show its logout button.
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(method === "HEAD" ? undefined : JSON.stringify({ remote: true }));
+      return true;
+    }
+    return false;
+  }
+
+  private login(remote: RemoteAccess, req: IncomingMessage, res: ServerResponse): void {
+    if (req.headers.origin !== remote.origin) {
+      req.resume();
+      text(res, 403, "wrong origin");
+      return;
+    }
+    const address = this.address(req);
+    const verdict = remote.auth.limiter.attempt(address);
+    if (!verdict.allowed) {
+      req.resume();
+      res.setHeader("retry-after", String(verdict.retryAfterS));
+      page(res, 429, loginPage(`Too many attempts. Try again in ${verdict.retryAfterS} s.`));
+      return;
+    }
+    // Counted as a failure now, before the body arrives, and cleared if the password is right:
+    // many slow requests started a second apart cannot slip past the lockout together.
+    const lockS = remote.auth.limiter.fail(address);
+    const type = req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
+    if (type !== "application/x-www-form-urlencoded") {
+      req.resume();
+      text(res, 415, "a login is a form");
+      return;
+    }
+    readBody(req, MAX_LOGIN_BODY_BYTES).then(
+      (body) => {
+        const password = new URLSearchParams(body).get("password") ?? "";
+        if (!remote.auth.checkPassword(password)) {
+          this.o.onSecurityEvent?.(
+            `failed login from ${address}${lockS > 0 ? `: locked out for ${lockS} s` : ""}`,
+          );
+          page(
+            res,
+            401,
+            loginPage(lockS > 0 ? `Wrong password. Try again in ${lockS} s.` : "Wrong password."),
+          );
+          return;
+        }
+        remote.auth.limiter.succeed(address);
+        const { token } = remote.auth.issue();
+        this.o.onSecurityEvent?.(`login from ${address}`);
+        res.setHeader("set-cookie", sessionCookie(token, this.basePath, SESSION_LIFETIME_S));
+        res.writeHead(303, { location: this.basePath, "cache-control": "no-store" }).end();
+      },
+      () => {
+        // The rest of the body is drained and dropped (readBody); then the connection ends.
+        res.setHeader("connection", "close");
+        text(res, 413, "too large");
+      },
+    );
+  }
+
+  private serveFile(rest: string, head: boolean, res: ServerResponse): void {
+    const root = resolve(this.o.staticDir);
+    const file = resolve(join(root, normalize(rest === "" ? "/index.html" : `/${rest}`)));
     // Only files under the static directory.
     if (file !== root && !file.startsWith(root + sep)) {
       res.writeHead(403).end("forbidden");
@@ -317,7 +607,7 @@ export class Gateway {
       if (!s.isFile()) throw new Error("not a file");
       size = s.size;
     } catch {
-      res.writeHead(404, { "content-type": "text/plain" }).end("not found");
+      text(res, 404, "not found");
       return;
     }
     res.writeHead(200, {
@@ -325,9 +615,64 @@ export class Gateway {
       "content-length": size,
       "cache-control": "no-cache",
     });
+    if (head) {
+      res.end();
+      return;
+    }
     const stream = createReadStream(file);
     // A file that vanishes after the stat must not crash the host.
     stream.on("error", () => res.destroy());
     stream.pipe(res);
   }
+}
+
+function pathOf(url: string | undefined): string | undefined {
+  try {
+    return new URL(url ?? "/", "http://x").pathname;
+  } catch {
+    return undefined;
+  }
+}
+
+function text(res: ServerResponse, status: number, body: string): void {
+  res.writeHead(status, {
+    "content-type": "text/plain; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  res.end(body);
+}
+
+function page(res: ServerResponse, status: number, html: string): void {
+  res.writeHead(status, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  res.end(html);
+}
+
+/** Answers a refused WebSocket upgrade with a plain HTTP status and closes the connection. */
+function refuseUpgrade(socket: Duplex, status: number): void {
+  socket.end(
+    `HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ""}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+  );
+}
+
+/** The request's body as text, rejected once it exceeds `limit` bytes. */
+function readBody(req: IncomingMessage, limit: number): Promise<string> {
+  return new Promise((resolveBody, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        // Only once; later chunks are drained and dropped.
+        if (chunks.length > 0) chunks.length = 0;
+        reject(new Error("body too large"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
 }

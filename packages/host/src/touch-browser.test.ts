@@ -17,7 +17,7 @@ import {
 import { describeAircraft, Gateway } from "./gateway.js";
 import { MemoryLogSink } from "./recorder.js";
 import { Session } from "./session.js";
-import { FakeLauncher } from "./test-helpers.js";
+import { FakeLauncher, waitForPage } from "./test-helpers.js";
 
 const chromiumPath = process.env.DRONE_SIM_CHROMIUM;
 const shotDir = process.env.DRONE_SIM_TOUCH_SCREENSHOT;
@@ -126,10 +126,10 @@ describe.skipIf(chromiumPath === undefined)("the phone controls in a headless br
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
       await page.goto(url);
-      await page.waitForFunction(
+      await waitForPage(
+        page,
         "window.__droneSim.aircraft !== undefined && window.__droneSim.framesRendered >= 5",
-        undefined,
-        { timeout: 30_000 },
+        30_000,
       );
       const cdp = await context.newCDPSession(page);
       const touch = new Touches(cdp);
@@ -278,9 +278,7 @@ describe.skipIf(chromiumPath === undefined)("the phone controls in a headless br
       });
       const page2 = await portrait.newPage();
       await page2.goto(url);
-      await page2.waitForFunction("window.__droneSim.framesRendered >= 2", undefined, {
-        timeout: 30_000,
-      });
+      await waitForPage(page2, "window.__droneSim.framesRendered >= 2", 30_000);
       expect(await page2.locator("#touch-rotate").isVisible()).toBe(true);
       if (shotDir !== undefined) await page2.screenshot({ path: `${shotDir}/phone-portrait.png` });
     },

@@ -11,7 +11,7 @@
 import type { SimModel, Skeleton } from "@drone-sim/design";
 import { COPTER_TAILSITTER, type FirmwareStatus } from "@drone-sim/firmware-ardupilot";
 import { tailsitterSpawn } from "./example-aircraft.js";
-import { describeAircraft, Gateway } from "./gateway.js";
+import { describeAircraft, Gateway, type RemoteAccess } from "./gateway.js";
 import type { PacingMode } from "./pacing.js";
 import type { LogSink } from "./recorder.js";
 import { type FirmwareLauncher, Session, type SessionState } from "./session.js";
@@ -61,6 +61,10 @@ export interface FlyHostOptions {
   statusIntervalMs?: number;
   /** Progress lines for the terminal. Default: none. */
   log?: (line: string) => void;
+  /** URL path prefix, e.g. `/sim/` behind a reverse proxy. Default `/`. */
+  basePath?: string;
+  /** Remote mode (#28): login, origin check, one browser at a time. */
+  remote?: RemoteAccess;
 }
 
 /** How the host ended: the browser asked for a reset, or the host was stopped. */
@@ -87,6 +91,9 @@ export class FlyHost {
       realTimeFactor: () => this.session.realTimeFactor,
       onReset: () => this.end("reset"),
       onProtocolError: (e) => o.log?.(`fly: dropped a bad message from a browser: ${e.message}`),
+      onSecurityEvent: (line) => o.log?.(`fly: ${line}`),
+      ...(o.basePath === undefined ? {} : { basePath: o.basePath }),
+      ...(o.remote === undefined ? {} : { remote: o.remote }),
     });
     this.session = new Session({
       profile: COPTER_TAILSITTER,

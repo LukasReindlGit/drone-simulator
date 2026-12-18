@@ -12,7 +12,28 @@ import {
   type ParamSet,
 } from "@drone-sim/firmware-ardupilot";
 import { NEUTRAL_PILOT, type PilotInput } from "@drone-sim/protocol";
+import type { Page } from "playwright-core";
 import type { Clock } from "./pacing.js";
+
+/**
+ * Waits until a JavaScript expression is truthy in the page, polling every 50 ms. Playwright's
+ * `waitForFunction` with a string evaluates it inside the page, which the page's
+ * Content-Security-Policy forbids (no 'unsafe-eval', #28); `page.evaluate` goes through the
+ * DevTools protocol, which the CSP does not cover.
+ */
+export async function waitForPage(
+  page: Page,
+  expression: string,
+  timeoutMs: number,
+): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    if (await page.evaluate(expression)) return;
+    if (Date.now() > until) throw new Error(`timeout after ${timeoutMs} ms: ${expression}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 import type { PilotSource } from "./pilot.js";
 import type { FirmwareLauncher } from "./session.js";
 

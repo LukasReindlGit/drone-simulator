@@ -15,22 +15,68 @@
 #   --port PORT     where the page is served on this machine, default 8765
 #   --log-dir DIR   keep a flight log per flight in DIR (inside the repository, git-ignored if under
 #                   .cache/); about 12 MB per minute of flight. Default: no logs.
+#   --base-path P   serve under the URL path prefix P, e.g. /sim/ (behind a reverse proxy)
+#
+# Remote mode (#28), for a phone over the internet behind a reverse proxy that terminates HTTPS
+# (README.md, "Flying from a phone over the internet"). The host still listens on 127.0.0.1 only.
+#   --remote        login required; refuses to start without a password
+#   --password-file FILE   the shared password (preferred; mounted read-only into the host's
+#                   container), else the environment variable DRONE_SIM_PASSWORD
+#   --origin URL    the public origin, e.g. https://example.com (required with --remote)
+#   --trusted-proxy-header NAME   header the proxy sets to the client's address, e.g.
+#                   X-Forwarded-For (login rate limiting counts per client address)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 port=8765
 log_dir=''
+base_path='/'
+remote=''
+password_file=''
+origin=''
+proxy_header=''
 die() { echo "fly.sh: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) port="${2:?}"; shift 2 ;;
     --log-dir) log_dir="${2:?}"; shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    --base-path) base_path="${2:?}"; shift 2 ;;
+    --remote) remote=1; shift ;;
+    --password-file) password_file="${2:?}"; shift 2 ;;
+    --origin) origin="${2:?}"; shift 2 ;;
+    --trusted-proxy-header) proxy_header="${2:?}"; shift 2 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
 [[ "$port" =~ ^[0-9]+$ ]] || die "--port must be a number: $port"
-env_pairs='DRONE_SIM_HOST=0.0.0.0 DRONE_SIM_PORT=8080 DRONE_SIM_PARAMS=/work/docker/sitl/params/copter-tailsitter.parm'
+[[ "$base_path" =~ ^/?([A-Za-z0-9._~-]+/)*[A-Za-z0-9._~-]*/?$ ]] || die "--base-path is not a URL path: $base_path"
+base_path="/${base_path#/}"
+base_path="${base_path%/}/"
+env_pairs="DRONE_SIM_HOST=0.0.0.0 DRONE_SIM_PORT=8080 DRONE_SIM_PARAMS=/work/docker/sitl/params/copter-tailsitter.parm DRONE_SIM_BASE_PATH=$base_path"
+secret_file=''
+if [ -n "$remote" ]; then
+  # Checked here as well as by the host, so a missing password fails before the long build.
+  [[ "$origin" =~ ^https?://[^/[:space:]]+$ ]] || die "--remote needs --origin, e.g. https://example.com"
+  if [ -n "$proxy_header" ]; then
+    [[ "$proxy_header" =~ ^[A-Za-z0-9-]+$ ]] || die "--trusted-proxy-header is not a header name: $proxy_header"
+    env_pairs="$env_pairs DRONE_SIM_TRUSTED_PROXY_HEADER=$proxy_header"
+  else
+    echo "fly: warning: no --trusted-proxy-header: behind a reverse proxy all clients share one address for the login lockout" >&2
+  fi
+  # Logouts outlive the host's restarts (every reset is one): kept in the git-ignored .cache/.
+  env_pairs="$env_pairs DRONE_SIM_REMOTE=1 DRONE_SIM_ORIGIN=$origin DRONE_SIM_REVOKED_FILE=/work/.cache/remote-revoked.json"
+  if [ -n "$password_file" ]; then
+    [ -r "$password_file" ] || die "cannot read --password-file $password_file"
+    secret_file="$password_file"
+    env_pairs="$env_pairs DRONE_SIM_PASSWORD_FILE=/run/secrets/drone-sim-password"
+  elif [ -n "${DRONE_SIM_PASSWORD:-}" ]; then
+    # By name only: docker takes the value from this environment, so it is not on a command line.
+    env_pairs="$env_pairs DRONE_SIM_PASSWORD"
+  else
+    die "--remote needs a password: --password-file FILE or the environment variable DRONE_SIM_PASSWORD"
+  fi
+fi
 if [ -n "$log_dir" ]; then
   mkdir -p "$log_dir"
   abs="$(cd "$log_dir" && pwd)"
@@ -87,7 +133,7 @@ while [ -z "$stopping" ]; do
   [ -n "$stopping" ] && break
   # In the background, so this script's traps run at once on Ctrl-C.
   DRONE_SIM_NODE_NAME="$host" DRONE_SIM_NODE_NETWORK="container:$sitl" DRONE_SIM_NODE_ENV="$env_pairs" \
-    scripts/node.sh node packages/host/dist/fly-main.js &
+    DRONE_SIM_NODE_SECRET_FILE="$secret_file" scripts/node.sh node packages/host/dist/fly-main.js &
   host_pid=$!
   # The page can load once the gateway listens. A stop that came in meanwhile may have found no
   # host container yet: stop it again until the host has ended.
@@ -103,8 +149,13 @@ while [ -z "$stopping" ]; do
   if [ -n "$first" ] && [ -z "$stopping" ]; then
     first=''
     echo
-    echo "  Open http://127.0.0.1:$port/ in a browser on this machine."
-    echo "  On a server: ssh -N -L $port:127.0.0.1:$port you@example.com, then open the same URL."
+    if [ -n "$remote" ]; then
+      echo "  Remote mode: the host listens on 127.0.0.1:$port$base_path; point the reverse proxy there."
+      echo "  Open $origin$base_path and log in. One pilot at a time."
+    else
+      echo "  Open http://127.0.0.1:$port$base_path in a browser on this machine."
+      echo "  On a server: ssh -N -L $port:127.0.0.1:$port you@example.com, then open the same URL."
+    fi
     echo "  Keys are shown on the page. R resets to the pad, Ctrl-C here stops everything."
     echo
   fi

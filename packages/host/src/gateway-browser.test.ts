@@ -15,7 +15,7 @@ import {
 import { describeAircraft, Gateway } from "./gateway.js";
 import { MemoryLogSink } from "./recorder.js";
 import { Session } from "./session.js";
-import { FakeLauncher } from "./test-helpers.js";
+import { FakeLauncher, waitForPage } from "./test-helpers.js";
 
 const chromiumPath = process.env.DRONE_SIM_CHROMIUM;
 const screenshot = process.env.DRONE_SIM_SCREENSHOT;
@@ -96,20 +96,16 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
       page.evaluate("window.__droneSim") as Promise<DebugInfo>;
 
     // The page connects, learns the aircraft and receives snapshots.
-    await page.waitForFunction(
+    await waitForPage(
+      page,
       "window.__droneSim.aircraft !== undefined && window.__droneSim.statesReceived >= 30 && window.__droneSim.framesRendered >= 5",
-      undefined,
-      { timeout: 30_000 },
+      30_000,
     );
     const early = await debug();
     expect(early.aircraft).toBe("x-wing-tailsitter");
 
     // The HUD shows the session state, armed, mode and a real-time factor near 1.
-    await page.waitForFunction(
-      "document.getElementById('hud-rtf').textContent.endsWith('×')",
-      undefined,
-      { timeout: 30_000 },
-    );
+    await waitForPage(page, "document.getElementById('hud-rtf').textContent.endsWith('×')", 30_000);
     const text = (id: string) => page.locator(`#${id}`).innerText();
     expect(await text("hud-connection")).toBe("connected");
     expect(await text("hud-session")).toBe("flying");
@@ -120,10 +116,10 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
     expect(rtf).toBeLessThan(1.2);
 
     // The aircraft moves: it climbs (NED down decreases) as the simulation time advances.
-    await page.waitForFunction(
+    await waitForPage(
+      page,
       `window.__droneSim.lastPosNed[2] < ${early.lastPosNed?.[2] ?? 0} - 0.2`,
-      undefined,
-      { timeout: 30_000 },
+      30_000,
     );
     const later = await debug();
     expect(later.lastT).toBeGreaterThan(early.lastT ?? Number.POSITIVE_INFINITY);
@@ -157,9 +153,7 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
     await page.keyboard.down("Enter");
     await page.keyboard.up("Enter");
     await page.keyboard.down("KeyW");
-    await page.waitForFunction("window.__droneSim.pilotMessagesSent > 10", undefined, {
-      timeout: 10_000,
-    });
+    await waitForPage(page, "window.__droneSim.pilotMessagesSent > 10", 10_000);
     const first = gateway.pilotSeq;
     await new Promise((r) => setTimeout(r, 1000));
     expect(gateway.pilotSeq - first).toBeGreaterThan(30);
@@ -180,10 +174,10 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
     // Stopping the session is visible too.
     session.stop();
     await flight;
-    await page.waitForFunction(
+    await waitForPage(
+      page,
       "document.getElementById('hud-session').textContent === 'idle'",
-      undefined,
-      { timeout: 10_000 },
+      10_000,
     );
   });
 });

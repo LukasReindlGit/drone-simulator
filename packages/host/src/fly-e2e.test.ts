@@ -8,13 +8,78 @@
 // scripts/fly-e2e.sh starts fly.sh and runs this file in the browser image (docker/browser).
 // DRONE_SIM_SCREENSHOT=<path> keeps a screenshot of the flight (and <path>-pilot.png of the
 // pilot's view).
+//
+// Remote mode (#28, `scripts/fly-e2e.sh --remote`, DRONE_SIM_FLY_PASSWORD_FILE set): without a
+// login the page, the assets and the WebSocket are refused; the browser logs in through the login
+// page (a wrong password first), a second browser that logs in meanwhile is told someone else is
+// flying, the flight and the reset (a restarted host) work with the one login, and the pilot logs
+// out at the end. The response headers observed are printed.
+import { readFileSync } from "node:fs";
 import type { SessionMessage } from "@drone-sim/protocol";
-import { chromium, type Page } from "playwright-core";
+import { type Browser, chromium, type Page } from "playwright-core";
 import { describe, expect, test } from "vitest";
 
 const url = process.env.DRONE_SIM_FLY_URL;
 const chromiumPath = process.env.DRONE_SIM_CHROMIUM;
 const screenshot = process.env.DRONE_SIM_SCREENSHOT;
+const passwordFile = process.env.DRONE_SIM_FLY_PASSWORD_FILE;
+
+/** Logs in through the login page with a wrong password first; returns the response headers seen. */
+async function logIn(page: Page, appUrl: string, password: string): Promise<string[]> {
+  const seen: string[] = [];
+  page.on("response", (r) => {
+    const path = new URL(r.url()).pathname;
+    if (!path.endsWith("/login") && !path.endsWith("/sim/")) return;
+    const headers = Object.entries(r.headers())
+      .filter(([name]) => !["date", "content-length", "connection", "keep-alive"].includes(name))
+      .map(([name, value]) => `${name}: ${value}`)
+      .sort();
+    seen.push(`${r.request().method()} ${path} → ${r.status()}\n    ${headers.join("\n    ")}`);
+  });
+  // The app sends a browser without a login to the login page.
+  await page.goto(appUrl);
+  expect(page.url()).toBe(`${appUrl}login`);
+  await page.fill("#password", "not the password");
+  await Promise.all([page.waitForURL(`${appUrl}login`), page.click("button[type=submit]")]);
+  expect(await page.locator("#message").innerText()).toBe("Wrong password.");
+  // One attempt per second per client address.
+  await sleep(1100);
+  await page.fill("#password", password);
+  await Promise.all([page.waitForURL(appUrl), page.click("button[type=submit]")]);
+  const [cookie] = await page.context().cookies();
+  expect(cookie).toMatchObject({
+    name: "drone_sim_session",
+    path: "/sim/",
+    httpOnly: true,
+    secure: true,
+    sameSite: "Strict",
+  });
+  return seen;
+}
+
+/** Nothing works without a login: the assets, `auth` and the WebSocket are refused. */
+async function refusedWithoutLogin(browser: Browser, appUrl: string): Promise<void> {
+  const anonymous = await browser.newPage();
+  try {
+    expect((await anonymous.request.get(`${appUrl}auth`)).status()).toBe(401);
+    const page = await anonymous.request.get(appUrl, { maxRedirects: 0 });
+    expect(page.status()).toBe(303);
+    expect(page.headers().location).toBe("/sim/login");
+    await anonymous.goto(`${appUrl}login`);
+    const socket = await anonymous.evaluate(
+      (u) =>
+        new Promise<string>((resolve) => {
+          const ws = new WebSocket(u);
+          ws.onopen = () => resolve("open");
+          ws.onclose = (e) => resolve(`closed ${e.code}`);
+        }),
+      `${appUrl.replace("http", "ws")}ws`,
+    );
+    expect(socket).toBe("closed 1006");
+  } finally {
+    await anonymous.close();
+  }
+}
 
 interface DebugInfo {
   statesReceived: number;
@@ -58,6 +123,7 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
       let reconnectErrors = 0;
       let start: [number, number, number] | undefined;
       let maxDistanceM = 0;
+      let headersSeen: string[] = [];
       const distance = (p: readonly [number, number, number] | undefined) =>
         p === undefined || start === undefined ? 0 : Math.hypot(p[0] - start[0], p[1] - start[1]);
       const note = (text: string) =>
@@ -67,6 +133,11 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
       try {
         page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
         const p = page;
+        if (passwordFile !== undefined) {
+          await refusedWithoutLogin(browser, url as string);
+          // The wrong password's 401 is logged by Chromium too: errors count from the login on.
+          headersSeen = await logIn(p, url as string, readFileSync(passwordFile, "utf8").trim());
+        }
         p.on("pageerror", (e) => errors.push(e.message));
         p.on("console", (m) => {
           if (m.type() !== "error") return;
@@ -75,7 +146,7 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
           if (resetSent && m.text().startsWith("WebSocket connection to")) reconnectErrors++;
           else errors.push(m.text());
         });
-        await p.goto(url as string);
+        if (passwordFile === undefined) await p.goto(url as string);
 
         const read = async () => {
           d = (await p.evaluate("window.__droneSim")) as DebugInfo;
@@ -123,6 +194,26 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
           (x) => x.aircraft !== undefined && x.session?.state === "flying",
           120,
         );
+        if (passwordFile !== undefined) {
+          // A second browser logs in while this one flies: it is told to wait, this one flies on.
+          expect(await p.locator("#logout-button").isVisible()).toBe(true);
+          const second = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+          await sleep(1100);
+          await logIn(second, url as string, readFileSync(passwordFile, "utf8").trim());
+          for (let i = 0; i < 50; i++) {
+            const info = (await second.evaluate("window.__droneSim")) as {
+              linkMessage?: string;
+            };
+            if (info.linkMessage !== undefined) break;
+            await sleep(100);
+          }
+          expect(await second.locator("#hud-hint").innerText()).toMatch(
+            /Someone else is flying right now/,
+          );
+          await second.close();
+          note("a second browser was turned away");
+          expect((await read()).session?.state).toBe("flying");
+        }
         await waitFor("ready to arm", (x) => x.session?.ready_to_arm === true, 180);
         start = d?.lastPosNed;
         expect(await hud("hud-hint")).toMatch(/Press Enter to arm/);
@@ -195,6 +286,14 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
         );
         expect(d?.session?.armed).not.toBe(true);
         expect(errors).toEqual([]);
+
+        if (passwordFile !== undefined) {
+          // The login survived the host's restart (the reset); now log out: back to the login.
+          await Promise.all([p.waitForURL(`${url}login`), p.click("#logout-button")]);
+          note("logged out");
+          await p.goto(url as string);
+          expect(p.url()).toBe(`${url}login`);
+        }
       } finally {
         console.info(
           [
@@ -203,6 +302,9 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
             `  max height ${maxHeightM.toFixed(2)} m, max distance ${maxDistanceM.toFixed(1)} m, crashed: ${crashed}`,
             `  last session: ${JSON.stringify(d?.session)}`,
             `  page errors: ${JSON.stringify(errors)}, failed reconnects during the reset: ${reconnectErrors}`,
+            ...(headersSeen.length === 0
+              ? []
+              : ["  response headers observed:", ...headersSeen.map((h) => `  ${h}`)]),
           ].join("\n"),
         );
         await browser.close();

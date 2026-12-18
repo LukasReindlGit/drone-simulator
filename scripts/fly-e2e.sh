@@ -5,19 +5,41 @@
 # (arm, take off, more than 5 m away, land, disarm, reset, camera). Exit non-zero on any failure;
 # on failure fly.sh's output is printed.
 #
-#   scripts/fly-e2e.sh [SCREENSHOT]   e.g. docs/img/fly-keyboard.png (relative to the repository);
-#                                     the pilot's view goes next to it as *-pilot.png
+#   scripts/fly-e2e.sh [--remote] [SCREENSHOT]   SCREENSHOT e.g. docs/img/fly-keyboard.png (relative
+#                                     to the repository); the pilot's view goes next to it as
+#                                     *-pilot.png
+#   --remote                          remote mode (#28): fly.sh --remote under the prefix /sim/ with a
+#                                     random password in a git-ignored file; the browser logs in
+#                                     through the login page first (a wrong password, then the
+#                                     right one), a second browser is turned away, and it logs out
+#                                     at the end. Default port 8767.
 #   DRONE_SIM_FLY_E2E_PORT            the port fly.sh serves on, default 8766
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-port="${DRONE_SIM_FLY_E2E_PORT:-8766}"
+remote=''
+if [ "${1:-}" = "--remote" ]; then
+  remote=1
+  shift
+fi
+port="${DRONE_SIM_FLY_E2E_PORT:-$([ -n "$remote" ] && echo 8767 || echo 8766)}"
 tag='drone-sim-browser:node22-chromium'
 docker build --quiet --tag "$tag" docker/browser > /dev/null
 
 mkdir -p .cache
 log=".cache/fly-e2e-$$.log"
-scripts/fly.sh --port "$port" > "$log" 2>&1 &
+fly_args=(--port "$port")
+url="http://127.0.0.1:$port/"
+password_file=''
+if [ -n "$remote" ]; then
+  password_file=".cache/fly-e2e-password-$$"
+  (umask 077 && head -c 24 /dev/urandom | base64 | tr -d '\n' > "$password_file")
+  # The browser opens the host directly, so the origin is the host's own address.
+  fly_args+=(--remote --password-file "$password_file" --origin "http://127.0.0.1:$port"
+    --base-path /sim/ --trusted-proxy-header X-Forwarded-For)
+  url="http://127.0.0.1:$port/sim/"
+fi
+scripts/fly.sh "${fly_args[@]}" > "$log" 2>&1 &
 fly=$!
 
 cleanup() {
@@ -30,6 +52,7 @@ cleanup() {
     cat "$log" >&2
   fi
   rm -f "$log"
+  if [ -n "$password_file" ]; then rm -f "$password_file"; fi
   exit "$status"
 }
 trap cleanup EXIT
@@ -44,9 +67,12 @@ for _ in $(seq 1 4800); do
   sleep 0.5
 done
 grep -q 'Open http://' "$log" || { echo "fly-e2e: scripts/fly.sh did not start" >&2; exit 1; }
-echo "fly-e2e: fly.sh serves http://127.0.0.1:$port/"
+echo "fly-e2e: fly.sh serves $url"
 
-env_pairs="DRONE_SIM_FLY_URL=http://127.0.0.1:$port/ DRONE_SIM_CHROMIUM=/usr/bin/chromium"
+env_pairs="DRONE_SIM_FLY_URL=$url DRONE_SIM_CHROMIUM=/usr/bin/chromium"
+if [ -n "$password_file" ]; then
+  env_pairs="$env_pairs DRONE_SIM_FLY_PASSWORD_FILE=/work/$password_file"
+fi
 if [ $# -ge 1 ]; then
   mkdir -p "$(dirname "$1")"
   env_pairs="$env_pairs DRONE_SIM_SCREENSHOT=/work/$1"

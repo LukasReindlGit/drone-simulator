@@ -23,6 +23,8 @@ export interface Wing {
 export interface MotorSlot {
   id: string;
   kind: "motor";
+  /** The actuator that drives a motor in this slot, as `Rotor.actuatorId`. */
+  actuatorId: string;
   positionBody: Vec3;
   /** Unit vector: the direction in which the thrust pushes the airframe. */
   thrustAxisBody: Vec3;
@@ -30,9 +32,17 @@ export interface MotorSlot {
   spin: 1 | -1;
 }
 
+/** A point of the airframe that can touch the ground, as `ContactPoint` without the material. */
+export interface SkeletonContact {
+  /** `gear` is meant to touch the ground, `structure` is not (a crash). */
+  kind: "gear" | "structure";
+  positionBody: Vec3;
+}
+
 export interface Skeleton {
   wings: readonly Wing[];
   slots: readonly MotorSlot[];
+  contacts: readonly SkeletonContact[];
 }
 
 const positive = z.number().positive();
@@ -88,21 +98,32 @@ function expandXWingTailsitter(p: z.infer<typeof xWingParams>): Skeleton {
   const rootLe = -p.wing_setback_m;
   // Straight trailing edge: the tailsitter stands on the four tips' trailing edges.
   const trailing = rootLe - p.root_chord_m;
-  return {
-    wings: arms.map((arm, i) => ({
+  const wings = arms.map(
+    (arm, i): Wing => ({
       id: `wing_${i + 1}`,
       rootLeadingEdge: [rootLe, 0, 0],
       rootTrailingEdge: [trailing, 0, 0],
       tipLeadingEdge: at(trailing + p.tip_chord_m, p.span_m / 2, arm),
       tipTrailingEdge: at(trailing, p.span_m / 2, arm),
-    })),
+    }),
+  );
+  return {
+    wings,
     slots: arms.map((arm, i) => ({
       id: `motor_${i + 1}`,
       kind: "motor",
+      actuatorId: `motor${i + 1}`,
       positionBody: at(-p.motor_setback_m, p.motor_radius_m, arm),
       thrustAxisBody: [1, 0, 0],
       spin: arm.spin,
     })),
+    // It stands on the four tips' trailing edges. The nose datum and the tips' leading edges must
+    // never touch the ground.
+    contacts: [
+      ...wings.map((w): SkeletonContact => ({ kind: "gear", positionBody: w.tipTrailingEdge })),
+      { kind: "structure", positionBody: [0, 0, 0] },
+      ...wings.map((w): SkeletonContact => ({ kind: "structure", positionBody: w.tipLeadingEdge })),
+    ],
   };
 }
 
@@ -148,7 +169,16 @@ export function loadAircraft(text: string): LoadedAircraft {
   const issues: AircraftIssue[] = [];
   const used = new Set<string>();
   aircraft.mounts.forEach((mount, i) => {
-    if (mount.slot === undefined) return;
+    if (mount.slot === undefined) {
+      // The motor slot gives a rotor its thrust axis, spin and actuator; a free mount has none.
+      if (aircraft.parts[mount.part]?.kind === "propulsion") {
+        issues.push({
+          path: `mounts[${i}].part`,
+          message: "a part of kind propulsion must be mounted in a motor slot",
+        });
+      }
+      return;
+    }
     const path = `mounts[${i}].slot`;
     const slot = skeleton.slots.find((s) => s.id === mount.slot);
     if (!slot) {

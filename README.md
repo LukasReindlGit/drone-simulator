@@ -39,3 +39,4 @@ The first SITL image build compiles ArduPilot and takes 10 to 20 minutes; later 
 - [Open questions](docs/06-open-questions.md)
 - [Software architecture](docs/07-architecture.md)
 - [Aerodynamics and mass properties](docs/08-aerodynamics-and-mass.md)
+- [Art direction](docs/09-art-direction.md)

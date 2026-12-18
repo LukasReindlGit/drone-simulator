@@ -63,12 +63,16 @@
       <div class="gauge"><div id="throttle-fill"></div></div>
       <div><div class="label">Throttle<br />(line = hold height)</div><div id="throttle-text">0%</div></div>
     </div>
-    <div id="camera" class="panel"><kbd>C</kbd> <span id="camera-label"></span></div>
+    <div id="camera" class="panel">
+      <button id="graphics-button" type="button"></button>
+      <span><kbd>C</kbd> <span id="camera-label"></span></span>
+    </div>
     <div id="touch" hidden>
       <div id="touch-left" class="zone"><div class="stick"><div class="knob"></div><div class="label" id="touch-left-label">THROTTLE · YAW</div></div></div>
       <div id="touch-right" class="zone"><div class="stick"><div class="knob"></div><div class="label" id="touch-right-label">PITCH · ROLL</div></div></div>
       <div id="touch-top">
         <button id="touch-camera" type="button">Cam</button>
+        <button id="touch-graphics" type="button"></button>
         <button id="touch-reset" type="button">Reset</button>
         <button id="touch-logout" type="submit" form="logout" hidden>Log out</button>
       </div>

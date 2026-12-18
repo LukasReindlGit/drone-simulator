@@ -17,6 +17,7 @@ import { type AssistObservation, FlightAssist, isPlanePhase } from "./beginner.j
 import { type CameraView, cameraGoal, chaseTauS, follow, nextView, VIEW_LABEL } from "./camera.js";
 import { nedToThree } from "./coords.js";
 import { heading, heightAboveGround, tiltDeg as noseTiltDeg } from "./flight-data.js";
+import { initialQuality, otherQuality, qualityLabel } from "./graphics.js";
 import { hudText } from "./hud.js";
 import { SnapshotBuffer } from "./interpolation.js";
 import {
@@ -28,10 +29,10 @@ import {
   PilotMessageFactory,
   PLANE_MAPPING,
 } from "./pilot-input.js";
-import { type ColorName, css } from "./theme.js";
+import { type ColorName, css, GRAPHICS, type Quality } from "./theme.js";
 import { setOutlineResolution } from "./toon.js";
 import { TouchUi } from "./touch-ui.js";
-import { ShadowBlob, World } from "./world.js";
+import { World } from "./world.js";
 import "./style.css";
 
 /**
@@ -43,6 +44,8 @@ const CLOSE_LOGGED_OUT = 4002;
 
 /** What the end-to-end tests read; also handy in the browser's console. */
 interface DebugInfo {
+  /** The graphics quality in use (#41). */
+  graphics: Quality;
   statesReceived: number;
   framesRendered: number;
   lastT: number | undefined;
@@ -123,6 +126,7 @@ const debug: DebugInfo = {
   assistText: "",
   takeOffsRequested: 0,
   landsRequested: 0,
+  graphics: "high",
 };
 window.__droneSim = debug;
 
@@ -134,8 +138,7 @@ const scene = new Scene();
 const world = new World(scene);
 const view = new AircraftView();
 scene.add(view.group);
-const shadow = new ShadowBlob();
-scene.add(shadow.mesh);
+world.addCaster(view.group);
 // Near plane 0.1 m: close enough for the chase camera, far enough for a coarse depth buffer.
 const camera = new PerspectiveCamera(55, 1, 0.1, 1500);
 
@@ -243,6 +246,7 @@ function onMessage(m: HostMessage): void {
       break;
     case "aircraft":
       view.setAircraft(m as AircraftMessage);
+      world.addCaster(view.group);
       debug.aircraft = m.name;
       aero = m.aero;
       debug.aero = m.aero;
@@ -440,6 +444,28 @@ for (const group of [pilotUi.modes, touchButtons.modes]) {
   }
 }
 field("touch-camera").addEventListener("click", () => switchCamera());
+
+// Graphics quality (#41): high has the sun's shadow map, low the blob under the aircraft. Default
+// high on desktop and low on touch devices; the choice is remembered.
+let quality = initialQuality(
+  store.get(GRAPHICS.storageKey),
+  window.matchMedia("(pointer: coarse)").matches,
+);
+function applyQuality(): void {
+  debug.graphics = quality;
+  world.setQuality(quality, renderer);
+  for (const id of ["graphics-button", "touch-graphics"]) {
+    field(id).textContent = id === "graphics-button" ? qualityLabel(quality) : `Gfx: ${quality}`;
+  }
+}
+function switchQuality(): void {
+  quality = otherQuality(quality);
+  store.set(GRAPHICS.storageKey, quality);
+  applyQuality();
+}
+field("graphics-button").addEventListener("click", switchQuality);
+field("touch-graphics").addEventListener("click", switchQuality);
+applyQuality();
 field("touch-reset").addEventListener("click", () => reset());
 
 let cameraView: CameraView = "chase";
@@ -619,7 +645,7 @@ function frame(): void {
     const heightM = heightAboveGround(pose.posNed, pose.qNedFrd, view.pointsFromCg);
     debug.heightM = heightM;
     const at = nedToThree(pose.posNed);
-    shadow.update(at[0], at[2], heightM, view.radiusM);
+    world.follow(at, heightM, view.radiusM);
     lastHeading = heading(pose.qNedFrd) ?? lastHeading;
     const speedMps = Math.hypot(...(buffer.latest?.vel_ned ?? [0, 0, 0]));
     const goal = cameraGoal(cameraView, at, lastHeading, view.radiusM, speedMps);

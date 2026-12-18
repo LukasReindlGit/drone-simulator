@@ -164,9 +164,20 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
         });
         if (passwordFile === undefined) await p.goto(url as string);
 
+        let lastSignature = "";
         const read = async () => {
           d = (await p.evaluate("window.__droneSim")) as DebugInfo;
           if (d.session?.state === "crashed") crashed = true;
+          // What the firmware reports and what the assist does, each time one of them changes: the
+          // timeline that explains a take-off that did not happen.
+          const s = d.session;
+          const signature = `${s?.armed}|${s?.mode}|${s?.ready_to_arm}|${s?.text}|${d.assistPhase}`;
+          if (signature !== lastSignature) {
+            lastSignature = signature;
+            note(
+              `armed=${s?.armed} mode=${s?.mode} ready=${s?.ready_to_arm} phase=${d.assistPhase} text=${JSON.stringify(s?.text)}`,
+            );
+          }
           maxHeightM = Math.max(maxHeightM, d.heightM ?? 0);
           maxDistanceM = Math.max(maxDistanceM, distance(d.lastPosNed));
           return d;
@@ -368,6 +379,7 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
       let d: DebugInfo | undefined;
       let crashed = false;
       let maxHeightM = 0;
+      const timeline: string[] = [];
       try {
         const context = await browser.newContext({
           viewport: { width: 740, height: 360 },
@@ -379,9 +391,18 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
         p.on("pageerror", (e) => errors.push(e.message));
         p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
         await p.goto(url as string);
+        let lastSignature = "";
         const read = async () => {
           d = (await p.evaluate("window.__droneSim")) as DebugInfo;
           if (d.session?.state === "crashed") crashed = true;
+          const s = d.session;
+          const signature = `${s?.armed}|${s?.mode}|${s?.ready_to_arm}|${s?.text}|${d.assistPhase}`;
+          if (signature !== lastSignature) {
+            lastSignature = signature;
+            timeline.push(
+              `${d.lastT?.toFixed(1)}s armed=${s?.armed} mode=${s?.mode} ready=${s?.ready_to_arm} phase=${d.assistPhase} throttle=${d.throttle?.toFixed(2)} text=${JSON.stringify(s?.text)}`,
+            );
+          }
           maxHeightM = Math.max(maxHeightM, d.heightM ?? 0);
           return d;
         };
@@ -464,7 +485,10 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
         expect(errors).toEqual([]);
       } finally {
         console.info(
-          `fly-e2e phone: max height ${maxHeightM.toFixed(2)} m, crashed: ${crashed}, last session: ${JSON.stringify(d?.session)}, errors: ${JSON.stringify(errors)}`,
+          [
+            `fly-e2e phone: max height ${maxHeightM.toFixed(2)} m, crashed: ${crashed}, last session: ${JSON.stringify(d?.session)}, errors: ${JSON.stringify(errors)}`,
+            ...timeline.map((l) => `  ${l}`),
+          ].join("\n"),
         );
         await browser.close();
       }

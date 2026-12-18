@@ -38,6 +38,11 @@ export const MANUAL_UP_THROTTLE = 0.25;
 export const MANUAL_DOWN_THROTTLE = 0.15;
 /** Seconds the aircraft may take from "arm" to armed before the take-off is given up (named choice). */
 export const START_TIMEOUT_S = 15;
+/**
+ * Seconds before the arm switch is pulsed again when the firmware has not armed (named choice;
+ * well above the 1 s the firmware takes from the switch edge to "armed", measured on SITL).
+ */
+export const ARM_RETRY_S = 4;
 /** Below this height, m, the aircraft counts as on the ground. */
 export const GROUND_HEIGHT_M = 0.15;
 /** Landing: seconds on the ground before the motors are switched off if the firmware has not (named choice). */
@@ -87,6 +92,8 @@ export class FlightAssist {
   phase: AssistPhase = "idle";
   /** Seconds in the current phase (starting: since the aircraft was ready). */
   private inPhaseS = 0;
+  /** `inPhaseS` when the arm switch was last asked up while starting. */
+  private armAskedS: number | undefined;
   private landedS = 0;
   private failure: string | undefined;
   private landedMessage = false;
@@ -115,6 +122,7 @@ export class FlightAssist {
   private enter(phase: AssistPhase): void {
     this.phase = phase;
     this.inPhaseS = 0;
+    this.armAskedS = undefined;
     this.landedS = 0;
   }
 
@@ -143,6 +151,7 @@ export class FlightAssist {
         }
         if (!o.readyToArm) {
           this.inPhaseS = 0;
+          this.armAskedS = undefined;
           return { modeSwitch: HOVER_MODE_SWITCH };
         }
         if (this.inPhaseS > START_TIMEOUT_S) {
@@ -150,9 +159,15 @@ export class FlightAssist {
           this.enter("idle");
           return { arm: false };
         }
-        // Mode first, arm with it: the controller pulses the arm switch again when the firmware
-        // has not armed after a second (a rising edge is what arms).
-        return { modeSwitch: HOVER_MODE_SWITCH, arm: true };
+        // Mode first, arm with it. Ask once; ask again (the controller then pulses the arm switch,
+        // a rising edge is what arms) only after ARM_RETRY_S: the firmware takes about 1 s from the
+        // edge to "armed", and a pulse in that window drops the switch just after it armed, which
+        // disarms it (flown on SITL: "Arm: Throttle (RC3) is not neutral" with the throttle up).
+        const ask = this.armAskedS === undefined || this.inPhaseS - this.armAskedS >= ARM_RETRY_S;
+        if (ask) this.armAskedS = this.inPhaseS;
+        return ask
+          ? { modeSwitch: HOVER_MODE_SWITCH, arm: true }
+          : { modeSwitch: HOVER_MODE_SWITCH };
       }
       case "climbing":
         if (o.armed === false) return this.stopped();

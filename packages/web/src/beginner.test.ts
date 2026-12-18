@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  ARM_RETRY_S,
   type AssistObservation,
   CLIMB_THROTTLE,
   climbThrottle,
@@ -68,14 +69,20 @@ describe("FlightAssist", () => {
     a.takeOff();
     expect(a.phase).toBe("starting");
     expect(a.text(ground)).toBe("Starting motors...");
-    // Asks for the hover mode and the arm switch every tick (the controller pulses the arm switch
-    // again by itself when the firmware has not armed).
+    // Asks for the hover mode every tick, and for the arm switch once: asking again makes the
+    // controller pulse the switch, and a pulse just after the firmware armed disarms it again.
     expect(a.update(ground, 0.02)).toEqual({ arm: true, modeSwitch: HOVER_MODE_SWITCH });
-    expect(a.update(ground, 0.02)).toEqual({ arm: true, modeSwitch: HOVER_MODE_SWITCH });
+    expect(a.update(ground, 0.02)).toEqual({ modeSwitch: HOVER_MODE_SWITCH });
+    expect(a.update(ground, 1)).toEqual({ modeSwitch: HOVER_MODE_SWITCH });
     // The throttle stick is down while the motors start (the firmware refuses to arm otherwise).
     expect(a.throttle(0)).toBe(0);
-    // Armed but still in the old mode: keeps asking.
-    expect(a.update(obs({ armed: true, mode: "QHOVER" }), 0.02).arm).toBe(true);
+    // Not armed after ARM_RETRY_S: asks again (one more rising edge).
+    expect(a.update(ground, ARM_RETRY_S)).toEqual({ arm: true, modeSwitch: HOVER_MODE_SWITCH });
+    expect(a.update(ground, 0.02).arm).toBeUndefined();
+    // Armed but still in the old mode: waits, still asking for the mode.
+    expect(a.update(obs({ armed: true, mode: "QHOVER" }), 0.02)).toEqual({
+      modeSwitch: HOVER_MODE_SWITCH,
+    });
     expect(a.phase).toBe("starting");
     // Armed in the hover mode: climbing.
     a.update(airborne(0.1), 0.02);

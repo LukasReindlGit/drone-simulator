@@ -10,6 +10,7 @@ import {
   keyboardSticks,
   keyboardThrottle,
   MAPPING,
+  ownsKey,
   PilotController,
   PilotMessageFactory,
   THROTTLE_HOLD,
@@ -193,6 +194,60 @@ describe("PilotController", () => {
     c.setArmed(true);
     c.setMode(2);
     expect(fly(c, []).buttons).toEqual({ arm: true, mode: 2 });
+  });
+
+  test("the firmware disarming by itself takes the switch down, so Enter is a fresh edge", () => {
+    const c = new PilotController();
+    c.keyDown("Enter");
+    c.setFirmwareArmed(true);
+    expect(fly(c, [], 0.04).buttons.arm).toBe(true);
+    c.setFirmwareArmed(false); // landed: ArduPilot disarmed
+    expect(fly(c, [], 0.04).buttons.arm).toBe(false);
+    c.keyUp("Enter");
+    c.keyDown("Enter");
+    expect(fly(c, [], 0.04).buttons.arm).toBe(true);
+  });
+
+  test("arming again while the firmware stayed disarmed drops the switch for the debounce first", () => {
+    const c = new PilotController();
+    c.keyDown("Enter"); // refused: pre-arm checks not passed yet
+    expect(fly(c, [], 0.5).buttons.arm).toBe(true);
+    expect(fly(c, [], 0.5).buttons.arm).toBe(true); // up for 1 s = ARM_RETRY_AFTER_S
+    c.keyDown("Enter");
+    // Low for ARM_PULSE_LOW_S = 0.3 s (> ArduPilot's 200 ms debounce), then up again.
+    expect(fly(c, [], 0.15).buttons.arm).toBe(false);
+    expect(fly(c, [], 0.15).buttons.arm).toBe(false);
+    expect(fly(c, [], 0.15).buttons.arm).toBe(true);
+  });
+
+  test("no pulse while the firmware is armed, nor right after the first press", () => {
+    const armed = new PilotController();
+    armed.setArmed(true);
+    armed.setFirmwareArmed(true);
+    expect(fly(armed, [], 2).buttons.arm).toBe(true);
+    armed.setArmed(true); // a low switch would disarm in flight (ARMDISARM)
+    expect(fly(armed, [], 0.04).buttons.arm).toBe(true);
+
+    const quick = new PilotController();
+    quick.setArmed(true);
+    expect(fly(quick, [], 0.2).buttons.arm).toBe(true);
+    quick.setArmed(true); // the first edge may still be on its way
+    expect(fly(quick, [], 0.04).buttons.arm).toBe(true);
+  });
+
+  test("Start on a gamepad re-arms the same way", () => {
+    const c = new PilotController();
+    expect(fly(c, [pad([0, 0, 0, 0], [BUTTON.start])], 1).buttons.arm).toBe(true);
+    expect(fly(c, [pad([0, 0, 0, 0])], 1).buttons.arm).toBe(true);
+    expect(fly(c, [pad([0, 0, 0, 0], [BUTTON.start])], 0.1).buttons.arm).toBe(false);
+  });
+
+  test("ownsKey: the flight keys, not the browser's", () => {
+    expect(ownsKey("ArrowUp")).toBe(true);
+    expect(ownsKey("Space")).toBe(true);
+    expect(ownsKey("KeyR")).toBe(true);
+    expect(ownsKey("F5")).toBe(false);
+    expect(ownsKey("Tab")).toBe(false);
   });
 });
 

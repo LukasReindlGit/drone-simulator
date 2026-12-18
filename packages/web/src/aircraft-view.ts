@@ -24,7 +24,7 @@ import {
 import { nedToThree, nedToThreeQuat, type V3 } from "./coords.js";
 import type { Pose } from "./interpolation.js";
 import { PALETTE } from "./theme.js";
-import { outlined } from "./toon.js";
+import { disposeTree, outlined } from "./toon.js";
 
 /** Propeller radius as a fraction of the aircraft's size: a stand-in until parts carry it. */
 const PROP_RADIUS_FRACTION = 0.16;
@@ -79,7 +79,10 @@ export class AircraftView {
   private props: Prop[] = [];
 
   setAircraft(a: AircraftMessage): void {
-    for (const child of [...this.group.children]) this.group.remove(child);
+    for (const child of [...this.group.children]) {
+      this.group.remove(child);
+      disposeTree(child);
+    }
     this.props = [];
     const fromCg = (p: V3): V3 => [p[0] - a.cg[0], p[1] - a.cg[1], p[2] - a.cg[2]];
     const rel = (p: V3) => nedToThree(fromCg(p));

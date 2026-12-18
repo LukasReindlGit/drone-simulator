@@ -11,6 +11,7 @@ import {
   Mesh,
   MeshToonMaterial,
   NearestFilter,
+  type Object3D,
   RedFormat,
   ShaderMaterial,
   UniformsLib,
@@ -118,6 +119,26 @@ export function outlineGeometry(g: BufferGeometry): BufferGeometry {
   const merged = mergeVertices(positions, 1e-4);
   merged.computeVertexNormals();
   return merged;
+}
+
+/**
+ * Frees the GPU side of `root` and everything under it (geometries, materials; the shared gradient
+ * texture stays), and forgets its outline materials. For meshes that are thrown away and not reused.
+ */
+export function disposeTree(root: Object3D): void {
+  root.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    o.geometry.dispose();
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (m instanceof ShaderMaterial) outlineMaterials.delete(m);
+      m.dispose();
+    }
+  });
+}
+
+/** How many outline materials are alive (tests). */
+export function outlineMaterialCount(): number {
+  return outlineMaterials.size;
 }
 
 /** A mesh with its outline as a child. */

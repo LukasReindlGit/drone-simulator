@@ -36,6 +36,17 @@ export const KEY_STICK = 0.5;
 export const KEY_THROTTLE_RATE = 0.5;
 /** Space puts the keyboard throttle here: centre, "hold height" in QHOVER and QLOITER. */
 export const THROTTLE_HOLD = 0.5;
+/**
+ * ArduPilot arms on the switch's rising edge only (RC6_OPTION 153), and takes a new switch position
+ * once it has held for 200 ms (`SWITCH_DEBOUNCE_TIME_MS` in RC_Channel.cpp). Arming while the switch
+ * is already up therefore drops it this long first, so the firmware sees a fresh edge.
+ */
+export const ARM_PULSE_LOW_S = 0.3;
+/**
+ * A second arm press only pulses once the switch has been up this long without the firmware
+ * reporting armed: sooner, the first edge may still be on its way (debounce, state latency).
+ */
+export const ARM_RETRY_AFTER_S = 1;
 
 /** One row of the mapping the UI shows. */
 export interface MappingRow {
@@ -146,6 +157,12 @@ export class PilotController {
   private padLost = false;
   /** The keyboard throttle: starts low, moved by W and S, stays where it is left. */
   private throttle = 0;
+  /** Seconds the arm switch still reads low before it goes up again (see `ARM_PULSE_LOW_S`). */
+  private armLowS = 0;
+  /** Seconds the arm switch has been up (pulse included). */
+  private armUpS = 0;
+  /** Whether the firmware reported armed last (`setFirmwareArmed`). */
+  private fwArmed = false;
   /** The source of the last `read`. */
   source: PilotSourceName = "keyboard";
 
@@ -153,8 +170,8 @@ export class PilotController {
   keyDown(code: string): boolean {
     this.held.add(code);
     this.padLost = false;
-    if (code === "Enter") this.armed = true;
-    else if (code === "Backspace") this.armed = false;
+    if (code === "Enter") this.setArmed(true);
+    else if (code === "Backspace") this.setArmed(false);
     else if (code === "Space") this.throttle = THROTTLE_HOLD;
     else if (code in KEY_MODE) this.mode = KEY_MODE[code] as number;
     return code in OWNED_KEYS;
@@ -162,7 +179,7 @@ export class PilotController {
 
   /** The aircraft is back on its pad with a fresh firmware: switches off, throttle low. */
   resetSwitches(): void {
-    this.armed = false;
+    this.setArmed(false);
     this.mode = 0;
     this.throttle = 0;
   }
@@ -176,9 +193,26 @@ export class PilotController {
     this.held.clear();
   }
 
-  /** Flips the switches from the page's buttons. */
+  /**
+   * Flips the arm switch (keys, buttons). Arming with the switch already up while the firmware is
+   * still disarmed (it refused the first try, e.g. before its pre-arm checks passed) drops the switch
+   * for `ARM_PULSE_LOW_S` first: ArduPilot only arms on a rising edge.
+   */
   setArmed(armed: boolean): void {
+    // Never while the firmware is armed: the switch going low disarms it (ARMDISARM).
+    const retry = armed && this.armed && !this.fwArmed && this.armUpS >= ARM_RETRY_AFTER_S;
+    this.armLowS = retry ? ARM_PULSE_LOW_S : armed ? this.armLowS : 0;
+    if (retry || armed !== this.armed) this.armUpS = 0;
     this.armed = armed;
+  }
+
+  /**
+   * What the firmware reports (session `armed`). When it disarms by itself (landed, timeout) the
+   * switch follows it down, as a pilot flips a radio's switch back, so the next arm is a rising edge.
+   */
+  setFirmwareArmed(armed: boolean): void {
+    if (this.fwArmed && !armed) this.setArmed(false);
+    this.fwArmed = armed;
   }
 
   setMode(mode: number): void {
@@ -198,8 +232,8 @@ export class PilotController {
       this.padLost = false;
       const pressed = new Set(pad.buttons.flatMap((b, i) => (b.pressed ? [i] : [])));
       const edge = (i: number) => pressed.has(i) && !this.pressedLast.has(i);
-      if (edge(BUTTON.start)) this.armed = true;
-      if (edge(BUTTON.back)) this.armed = false;
+      if (edge(BUTTON.start)) this.setArmed(true);
+      if (edge(BUTTON.back)) this.setArmed(false);
       for (const [button, mode] of GAMEPAD_MODE) if (edge(button)) this.mode = mode;
       this.pressedLast = pressed;
       sticks = gamepadSticks(pad);
@@ -211,8 +245,16 @@ export class PilotController {
       this.throttle = keyboardThrottle(this.throttle, this.held, dtS);
       sticks = keyboardSticks(this.held, this.throttle);
     }
-    return { ...NEUTRAL_PILOT, ...sticks, buttons: { arm: this.armed, mode: this.mode } };
+    const arm = this.armed && this.armLowS <= 0;
+    this.armLowS = Math.max(0, this.armLowS - Math.max(0, dtS));
+    if (this.armed) this.armUpS += Math.max(0, dtS);
+    return { ...NEUTRAL_PILOT, ...sticks, buttons: { arm, mode: this.mode } };
   }
+}
+
+/** True for keys the page acts on: the browser must not scroll or navigate on them, repeats too. */
+export function ownsKey(code: string): boolean {
+  return code in OWNED_KEYS;
 }
 
 /** Keys the page owns: the browser must not scroll or navigate on them. */

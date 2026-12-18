@@ -17,7 +17,13 @@ import { nedToThree } from "./coords.js";
 import { heading, heightAboveGround } from "./flight-data.js";
 import { hudText } from "./hud.js";
 import { SnapshotBuffer } from "./interpolation.js";
-import { MAPPING, PILOT_RATE_HZ, PilotController, PilotMessageFactory } from "./pilot-input.js";
+import {
+  MAPPING,
+  ownsKey,
+  PILOT_RATE_HZ,
+  PilotController,
+  PilotMessageFactory,
+} from "./pilot-input.js";
 import { type ColorName, css } from "./theme.js";
 import { setOutlineResolution } from "./toon.js";
 import { ShadowBlob, World } from "./world.js";
@@ -141,6 +147,7 @@ function onMessage(m: HostMessage): void {
     case "session":
       session = m;
       debug.session = m;
+      controller.setFirmwareArmed(m.armed === true);
       break;
     case "aircraft":
       view.setAircraft(m as AircraftMessage);
@@ -214,10 +221,12 @@ function reset(): void {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (ownsKey(e.code)) e.preventDefault();
+  if (e.repeat) return;
   if (e.code === "KeyC") switchCamera();
   else if (e.code === "KeyR") reset();
-  if (controller.keyDown(e.code)) e.preventDefault();
+  controller.keyDown(e.code);
 });
 window.addEventListener("keyup", (e) => controller.keyUp(e.code));
 window.addEventListener("blur", () => controller.releaseKeys());

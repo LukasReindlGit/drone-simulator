@@ -43,7 +43,7 @@ describe("throttleAfterDrag", () => {
 describe("TouchSticks", () => {
   test("nothing touched: neutral sticks, throttle low", () => {
     const t = new TouchSticks();
-    expect(t.value()).toEqual({ roll: 0, pitch: 0, yaw: 0, throttle: 0 });
+    expect(t.value()).toEqual({ roll: 0, pitch: 0, yaw: 0, throttle: 0, lift: 0 });
     expect(t.active).toBe(false);
   });
 
@@ -73,10 +73,27 @@ describe("TouchSticks", () => {
     t.grab("left", 1, 100, 300);
     t.move(1, 100 + R, 300 - R);
     // R up from 0 is 0.5 of the throttle.
-    expect(t.value()).toEqual({ roll: 0, pitch: 0, yaw: 1, throttle: 0.5 });
+    expect(t.value()).toEqual({ roll: 0, pitch: 0, yaw: 1, throttle: 0.5, lift: 1 });
     t.release(1);
-    expect(t.value()).toEqual({ roll: 0, pitch: 0, yaw: 0, throttle: 0.5 });
+    expect(t.value()).toEqual({ roll: 0, pitch: 0, yaw: 0, throttle: 0.5, lift: 0 });
     expect(t.active).toBe(false);
+  });
+
+  test("beginner: the left stick's vertical travel is lift (up positive) and springs back (#32)", () => {
+    const t = new TouchSticks();
+    t.sprung = true;
+    t.grab("left", 1, 100, 300);
+    t.move(1, 100, 300 - R / 2);
+    // Half way up, past the dead zone (0.1): (0.5 - 0.1) / 0.9.
+    expect(t.value().lift).toBeCloseTo(0.4 / 0.9, 12);
+    t.move(1, 100, 300 + R);
+    expect(t.value().lift).toBe(-1);
+    // The knob follows the finger instead of showing a throttle level.
+    expect(t.knob("left")).toEqual({ x: 0, y: 1 });
+    expect(t.baseCentre("left")).toEqual({ x: 100, y: 300 });
+    t.release(1);
+    expect(t.value().lift).toBe(0);
+    expect(t.knob("left")).toEqual({ x: 0, y: 0 });
   });
 
   test("a new touch on the left stick does not make the throttle jump", () => {
@@ -98,10 +115,10 @@ describe("TouchSticks", () => {
     t.grab("right", 2, 700, 300);
     t.move(1, 100 - R, 300 - 2 * R);
     t.move(2, 700 + R, 300);
-    expect(t.value()).toEqual({ roll: 1, pitch: 0, yaw: -1, throttle: 1 });
+    expect(t.value()).toEqual({ roll: 1, pitch: 0, yaw: -1, throttle: 1, lift: 1 });
     // The right finger lifts: the left one still flies.
     t.release(2);
-    expect(t.value()).toEqual({ roll: 0, pitch: 0, yaw: -1, throttle: 1 });
+    expect(t.value()).toEqual({ roll: 0, pitch: 0, yaw: -1, throttle: 1, lift: 1 });
     expect(t.fingerOn("left")).toBe(1);
     expect(t.fingerOn("right")).toBeUndefined();
   });
@@ -122,7 +139,7 @@ describe("TouchSticks", () => {
     t.move(1, 100 + R, 300 - R);
     t.move(2, 700 - R, 300 + R);
     t.releaseAll();
-    expect(t.value()).toEqual({ roll: 0, pitch: 0, yaw: 0, throttle: 0.5 });
+    expect(t.value()).toEqual({ roll: 0, pitch: 0, yaw: 0, throttle: 0.5, lift: 0 });
     expect(t.active).toBe(false);
     t.resetThrottle();
     expect(t.value().throttle).toBe(0);

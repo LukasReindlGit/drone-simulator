@@ -7,6 +7,7 @@ import {
   type PilotInput,
   PROTOCOL_VERSION,
 } from "@drone-sim/protocol";
+import { THROTTLE_HOLD as BEGINNER_THROTTLE_HOLD, manualThrottle } from "./beginner.js";
 
 /** The part of the Gamepad API this module reads. A real `Gamepad` fits. */
 export interface GamepadLike {
@@ -35,7 +36,7 @@ export const KEY_STICK = 0.5;
  */
 export const KEY_THROTTLE_RATE = 0.5;
 /** Space puts the keyboard throttle here: centre, "hold height" in QHOVER and QLOITER. */
-export const THROTTLE_HOLD = 0.5;
+export const THROTTLE_HOLD = BEGINNER_THROTTLE_HOLD;
 /**
  * ArduPilot arms on the switch's rising edge only (RC6_OPTION 153), and takes a new switch position
  * once it has held for 200 ms (`SWITCH_DEBOUNCE_TIME_MS` in RC_Channel.cpp). Arming while the switch
@@ -73,6 +74,18 @@ export const MAPPING: readonly MappingRow[] = [
   { control: "QLAND", gamepad: "B", keyboard: "3" },
   { control: "Camera view", gamepad: "–", keyboard: "C" },
   { control: "Reset to the pad", gamepad: "–", keyboard: "R" },
+];
+
+/** The beginner screen's key list (#32): everyday words, the keyboard only. */
+export const BEGINNER_MAPPING: readonly MappingRow[] = [
+  { control: "Take off", gamepad: "–", keyboard: "T" },
+  { control: "Land", gamepad: "–", keyboard: "L" },
+  { control: "Up / down", gamepad: "–", keyboard: "W / S" },
+  { control: "Turn left / right", gamepad: "–", keyboard: "A / D" },
+  { control: "Move forward / back", gamepad: "–", keyboard: "↑ / ↓" },
+  { control: "Move left / right", gamepad: "–", keyboard: "← / →" },
+  { control: "Change the view", gamepad: "–", keyboard: "C" },
+  { control: "Start over on the pad", gamepad: "–", keyboard: "R" },
 ];
 
 /** Mode switch position of each mode button (`PilotInput.buttons.mode`; the profile's `MODE_SWITCH`). */
@@ -143,6 +156,8 @@ export type PilotSourceName = "gamepad" | "keyboard" | "touch";
 /** The on-screen sticks (touch-sticks.ts) as `read` takes them: the sticks, and whether a finger is on one. */
 export interface TouchState extends Sticks {
   active: boolean;
+  /** The left stick's vertical deflection, up positive, -1..1 (beginner mode: climb and descend). */
+  lift?: number;
 }
 
 /**
@@ -170,11 +185,23 @@ export class PilotController {
   private fwArmed = false;
   /** The source of the last `read`. */
   source: PilotSourceName = "keyboard";
+  /**
+   * Beginner mode (#32): the keyboard and the touch sticks have no throttle level to manage. W/S
+   * (or the left stick up/down) climb and descend and the throttle springs back to the hold
+   * position; `assistThrottle` (the automatic take-off climb) fills in while nobody pushes. The
+   * arm and mode keys do nothing: the Take off and Land buttons own the switches.
+   */
+  beginner = false;
+  /** The throttle the take-off assist wants while the pilot is not pushing up or down. */
+  assistThrottle: number | undefined;
+  /** Up (+1), down (-1) or 0: what the pilot's keys or left stick ask of the height, as of the last `read`. */
+  manualClimb = 0;
 
   /** `KeyboardEvent.code` of a key that went down; returns true if the page should not act on it too. */
   keyDown(code: string): boolean {
     this.held.add(code);
     this.padLost = false;
+    if (this.beginner && BEGINNER_IGNORED_KEYS.has(code)) return code in OWNED_KEYS;
     if (code === "Enter") this.setArmed(true);
     else if (code === "Backspace") this.setArmed(false);
     else if (code === "Space") this.throttle = THROTTLE_HOLD;
@@ -244,6 +271,10 @@ export class PilotController {
       this.padLost = false;
       this.pressedLast = new Set();
       sticks = { roll: touch.roll, pitch: touch.pitch, yaw: touch.yaw, throttle: touch.throttle };
+      if (this.beginner) {
+        this.manualClimb = touch.lift ?? 0;
+        sticks.throttle = this.beginnerThrottle();
+      }
     } else if (pad !== undefined && pad !== null) {
       this.source = "gamepad";
       this.padLost = false;
@@ -259,15 +290,36 @@ export class PilotController {
       this.source = "keyboard";
       if (this.padLost) return undefined;
       this.pressedLast = new Set();
-      this.throttle = keyboardThrottle(this.throttle, this.held, dtS);
-      sticks = keyboardSticks(this.held, this.throttle);
+      if (this.beginner) {
+        this.manualClimb = keyDirection(this.held, "KeyW", "KeyS");
+        sticks = keyboardSticks(this.held, this.beginnerThrottle());
+      } else {
+        this.throttle = keyboardThrottle(this.throttle, this.held, dtS);
+        sticks = keyboardSticks(this.held, this.throttle);
+      }
     }
     const arm = this.armed && this.armLowS <= 0;
     this.armLowS = Math.max(0, this.armLowS - Math.max(0, dtS));
     if (this.armed) this.armUpS += Math.max(0, dtS);
     return { ...NEUTRAL_PILOT, ...sticks, buttons: { arm, mode: this.mode } };
   }
+
+  /** Beginner throttle: the pilot's push, else the assist's, else the hold position. */
+  private beginnerThrottle(): number {
+    if (this.manualClimb !== 0) return manualThrottle(this.manualClimb);
+    return this.assistThrottle ?? THROTTLE_HOLD;
+  }
 }
+
+/** Keys of the advanced layout that do nothing in beginner mode (the buttons do these jobs). */
+const BEGINNER_IGNORED_KEYS: ReadonlySet<string> = new Set([
+  "Enter",
+  "Backspace",
+  "Space",
+  "Digit1",
+  "Digit2",
+  "Digit3",
+]);
 
 /** True for keys the page acts on: the browser must not scroll or navigate on them, repeats too. */
 export function ownsKey(code: string): boolean {
@@ -292,6 +344,8 @@ const OWNED_KEYS: Readonly<Record<string, true>> = {
   Space: true,
   KeyC: true,
   KeyR: true,
+  KeyT: true,
+  KeyL: true,
 };
 
 /**

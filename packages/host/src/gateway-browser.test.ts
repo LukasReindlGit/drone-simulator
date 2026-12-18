@@ -93,6 +93,9 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
     // This test flies the advanced controls (arm key, throttle that stays); beginner mode is the
     // default and is checked at the end, in a page of its own.
     await page.addInitScript("localStorage.setItem('drone-sim-advanced', 'on')");
+    // Low graphics: software rendering of the shadow map would starve the pilot timer on a loaded
+    // machine, and this test is about the pilot loop (graphics-browser.test.ts covers high).
+    await page.addInitScript("localStorage.setItem('drone-sim-graphics', 'low')");
     await page.goto(url);
     // The functions run in the browser, which this package has no types for: they are text.
     const debug = (): Promise<DebugInfo> =>

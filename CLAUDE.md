@@ -52,7 +52,10 @@ only if `drone-sim-aero:xfoil6.99-avl3.52` is missing; a change to `docker/aero`
 CI also runs `scripts/sitl-smoke.sh` (real ArduPlane SITL in Docker, `docker/sitl`); run it too when a
 change touches the SITL image, `scripts/sitl*.sh` or the firmware link. CI then runs
 `scripts/sitl-hover.sh` (closed-loop hover of the example tailsitter); run it too when a change touches
-the firmware profile, physics, sensors, the flight loop or the hover test. CI also runs `scripts/web-e2e.sh` (the web app in a headless Chromium, docker/browser); run it too
+the firmware profile, physics, sensors, the flight loop or the hover test. CI then runs
+`scripts/sitl-transition.sh` (hover, tip over, 20 s level plane flight, tip back, land); run it too
+when a change touches the firmware profile, physics, aerodynamics, the example aircraft or the
+transition test. The parameter file is written for the example compiled with its aero bake. CI also runs `scripts/web-e2e.sh` (the web app in a headless Chromium, docker/browser); run it too
 when a change touches `packages/web`, `packages/protocol` or the gateway. CI also runs `scripts/sitl-gamepad.sh` (mocked gamepad in the web app on SITL, with link loss); run it
 too when a change touches the pilot input in `packages/web`, the gateway's pilot handling or the
 profile's `rc`/failsafe parameters. CI then runs

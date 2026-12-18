@@ -52,6 +52,10 @@ jobs:
       # free-run, asserts altitude, attitude and no crash (#6). It bakes the example's aerodynamics
       # first (builds docker/aero here too) and flies with them (#15).
       - run: scripts/sitl-hover.sh
+      # Hover to plane flight and back on the same image (#36): climb, tip over into CRUISE, 20 s
+      # straight and level, tip back up, land, disarm; asserts height, airspeed and attitude per
+      # phase. Uses the bake made by sitl-hover.sh above.
+      - run: scripts/sitl-transition.sh
       # The session on the same image: hover, then SITL is killed mid-flight; expects
       # failed(sitl_exited), the physics frozen and a complete flight log (#9).
       - run: scripts/sitl-session.sh

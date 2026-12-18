@@ -7,6 +7,7 @@ import {
   rotorSource,
   STANDARD_ENVIRONMENT,
   STANDARD_GRAVITY_MPS2,
+  thrustInAxialFlowN,
 } from "./forces.js";
 import { IDENTITY_QUAT, quatFromAxisAngle, ZERO3 } from "./math.js";
 import { QUAD } from "./test-models.js";
@@ -64,6 +65,44 @@ describe("rotor", () => {
     expectVec(w.forceNed, [0, 0, -2.05]);
     // Torque 0.03 N·m, halfway to the 0.06 N·m point.
     expect(w.momentFrd[2]).toBeCloseTo(0.03, 12);
+  });
+});
+
+describe("thrust in axial flow (momentum theory, #36)", () => {
+  // Hand calculation: ρ = 1.25 kg/m³, A = 1/60 m², so 1/(2ρA) = 24 m/kg: in hover vᵢ² = 24·T.
+  // Static: T₀ = 1.5 N, vᵢ₀ = √(24·1.5) = 6 m/s, P₀ = 1.5·6 = 9 W.
+  // At V = 19/3 m/s and T = 1 N: vᵢ = -19/6 + √((19/6)² + 24) = -19/6 + 35/6 = 8/3 m/s, and
+  // T·(V + vᵢ) = 1·(19/3 + 8/3) = 9 W = P₀. So the thrust there is 1 N.
+  const area = 1 / 60;
+  const rho = 1.25;
+
+  test("1.5 N static is 1 N at 19/3 m/s inflow, by hand", () => {
+    expect(thrustInAxialFlowN(1.5, area, rho, 19 / 3)).toBeCloseTo(1, 10);
+  });
+
+  test("no inflow, flow from behind, or no thrust: the static value", () => {
+    expect(thrustInAxialFlowN(1.5, area, rho, 0)).toBe(1.5);
+    expect(thrustInAxialFlowN(1.5, area, rho, -3)).toBe(1.5);
+    expect(thrustInAxialFlowN(0, area, rho, 10)).toBe(0);
+  });
+
+  test("the thrust falls as the inflow grows", () => {
+    const t = [1, 5, 10, 20].map((v) => thrustInAxialFlowN(1.5, area, rho, v));
+    for (let i = 1; i < t.length; i++) expect(t[i] as number).toBeLessThan(t[i - 1] as number);
+  });
+
+  test("the rotor source uses it with the rotor's speed along its thrust axis", () => {
+    const rotor = QUAD.rotors[0];
+    if (rotor === undefined) throw new Error("fixture");
+    const prop = { ...rotor, propDiameterM: 2 * Math.sqrt(area / Math.PI) };
+    const source = rotorSource(prop, 0, QUAD.cgBody);
+    // Thrust along body -z (up, level); climbing at 19/3 m/s is NED -z, along the thrust axis.
+    const climbing = { ...LEVEL_AT_REST, velocityNed: [0, 0, -19 / 3] as const };
+    const env = { ...STANDARD_ENVIRONMENT, airDensityKgPerM3: rho };
+    const staticN = -source.wrench(LEVEL_AT_REST, [0.5], env).forceNed[2];
+    const expected = thrustInAxialFlowN(staticN, area, rho, 19 / 3);
+    expect(-source.wrench(climbing, [0.5], env).forceNed[2]).toBeCloseTo(expected, 12);
+    expect(expected).toBeLessThan(staticN);
   });
 });
 

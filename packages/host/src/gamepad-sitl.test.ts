@@ -27,7 +27,7 @@ import type { TruthState } from "@drone-sim/physics";
 import { chromium } from "playwright-core";
 import { describe, expect, test } from "vitest";
 import {
-  compileExampleAircraft,
+  compileBakedExample,
   loadExampleAircraft,
   tailsitterRestHeightM,
   tailsitterSpawn,
@@ -99,7 +99,8 @@ describe.skipIf(process.env.SITL_GAMEPAD !== "1" || process.env.DRONE_SIM_CHROMI
   () => {
     test(`${CASE}: arm, take off, hover, mode button, lose the pilot link, firmware failsafe`, async () => {
       const loaded = loadExampleAircraft();
-      const { model } = compileExampleAircraft();
+      // With its aero bake (scripts/sitl-gamepad.sh bakes first): the parameter file is written for it.
+      const { model } = compileBakedExample();
       const rest = tailsitterRestHeightM(model);
       const heightOf = (t: TruthState) => -t.positionNed[2] - rest;
       const launcher = new ScriptStartedSitl();

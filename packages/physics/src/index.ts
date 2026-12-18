@@ -29,6 +29,7 @@ export {
   STANDARD_ENVIRONMENT,
   STANDARD_GRAVITY_MPS2,
   STICTION_TOLERANCE_MPS,
+  thrustInAxialFlowN,
 } from "./forces.js";
 export {
   add,

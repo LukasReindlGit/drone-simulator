@@ -15,6 +15,10 @@ mkdir -p .cache
 rm -f "$marker"
 watcher=''
 
+# The parameter file is written for the example with its aero bake (#36), so the test compiles it
+# with the bake: make it (read back from baked/ when nothing changed; the first run builds docker/aero).
+scripts/aero-bake.sh examples/x-tail-tailsitter
+
 scripts/sitl.sh build
 
 cleanup() {

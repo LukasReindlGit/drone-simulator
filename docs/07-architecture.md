@@ -92,6 +92,8 @@ Since [#15](https://github.com/LukasReindlGit/drone-simulator/issues/15) the tab
 
 `firmware` depends on `physics` and `sensors` for types only: `ActuatorCommands` (physics) is what a frame carries, `SensorFrame` (sensors) is what a reply is built from. Neither knows about firmware. ([#4](https://github.com/LukasReindlGit/drone-simulator/issues/4) made this explicit; before, the line read `physics / firmware` side by side.)
 
+Since [#36](https://github.com/LukasReindlGit/drone-simulator/issues/36) `firmware-ardupilot` also depends on `design` directly, for the stall speed of the aero tables (`stallSpeedMps`, `design/src/aero-analysis.ts`), from which the profile derives the fixed-wing parameters. It already reached `design`'s types through `physics`; the arrow points the same way as before (`design` ← `firmware`), so nothing upstream learns about firmware. The profile's `params(model)` now depends on `SimModel.aero`: the checked-in `docker/sitl/params/copter-tailsitter.parm` is written for the example compiled with its bake (see [08](08-aerodynamics-and-mass.md), "Plane flight").
+
 ### The contracts that matter
 
 Sketches, not final code:
@@ -341,6 +343,13 @@ As built in [#35](https://github.com/LukasReindlGit/drone-simulator/issues/35) (
 - Firmware (`firmware-ardupilot/src/x-tail-flaps.ts`): ArduPlane has no four-surface X-tail mixer, but its differential spoiler outputs (SERVOn_FUNCTION 16, 17, 86, 87 with DSPOILER_OPTS 3) each mix aileron, elevator and rudder with their own signs, which are the four sign patterns of an X tail. The profile maps SERVO1..4 to flap1..4 with the reversals that make each copter-frame axis turn the aircraft on that axis only (checked in the tests with the physics' own flap force) and writes the mixer parameters out. The flaps' moment per unit of rate controller output at hover (in the motors' slipstream) is added to the control authority, so the rate gains are scaled for motors and flaps together. Without flaps the profile is unchanged (SERVO1..4 function 0).
 - Protocol: `state` gained optional `flap_commands` (−1..1) and `flap_angles` (rad, same sign convention as `deflection_deg`) in the order of the aircraft message's `flaps`, without a version bump. The web app turns each flap slab about its hinge line by its angle.
 
+As built in [#36](https://github.com/LukasReindlGit/drone-simulator/issues/36) (hover to plane flight and back on ArduPlane SITL; numbers and tuning steps: [08](08-aerodynamics-and-mass.md), "Plane flight"):
+
+- Design: `stallSpeedMps`, `neutralPointX` and `smallestStaticMargin` (`design/src/aero-analysis.ts`) read the aero tables; a model with tables gets the design warning `cg-behind-neutral-point` when its CG is behind the neutral point at any baked airspeed it can fly at (from the stall speed up). The example carries it: its CG is 1.4 cm behind, which the firmware flies.
+- Firmware: with aero tables the profile puts CRUISE on FLTMODE2 (RC5 1295 µs, `MODE_SWITCH` index 3, not a position of the 3-position switch; `rc()` selects it only by that exact index, any other value past the switch still clamps to QLAND) and writes `ARSPD_USE`, `AIRSPEED_MIN/_CRUISE/_MAX`, `TRIM_THROTTLE` (`fixedWing`, `firmware-ardupilot/src/fixed-wing.ts`) and `Q_TAILSIT_RAT_FW`. Without tables FLTMODE2 stays QHOVER and none of these are written. `Q_TAILSIT_ENABLE 2` stays: the copter rate controller flies the plane modes too, on motors and flaps, with the plane's attitude loops feeding it.
+- Physics: a rotor's thrust falls with the inflow along its axis (`thrustInAxialFlowN`, momentum theory at constant power).
+- Host: `TransitionScript` (`pilot.ts`) and `transition-sitl.test.ts`, run by `scripts/sitl-transition.sh` (CI: after `sitl-hover.sh`). `compileBakedExample()` (`example-aircraft.ts`) is the example with its current bake, which the parameter file is written for; `hover-params.test.ts` compares the whole file when the bake is there (always in `sitl-hover.sh` and `sitl-transition.sh`) and, without it (`scripts/check.sh` in CI), every parameter that does not come from the tables. `sitl-session.sh` and `sitl-gamepad.sh` bake first and fly the example with its bake. `scripts/fly.sh` already baked first; if that bake fails, the profile's parameters for what the host then flies (a stale bake, or none) need not match the checked-in file any more, and the launch fails with "not the parameter set the profile makes for this aircraft", where before it flew without the tables.
+
 **Why template parameters, not expanded geometry?** "Longer wings" stays one number, and the design remains editable. A new airframe type is a new template, see section 10. Free-form skeletons, if ever needed, become a template whose parameters *are* an explicit list of surfaces and slots.
 
 ## 7. Blender sync
@@ -472,7 +481,7 @@ Answered or narrowed (see [open questions](06-open-questions.md)):
 - **Q6 (file format):** section 6.
 - **Q7 (Blender sync):** file-based with a watcher. A live link is an optional later step.
 - **Q8 (crash):** first answer in section 8. The thresholds need the owner (below).
-- **Q1 (tailsitter fit):** narrowed. ArduPilot documents "Copter Motor Only" tailsitters (`Q_TAILSIT_ENABLE = 2`, motors provide control in fixed-wing modes as well). The same page calls flying without control surfaces "usually not recommended". Hover for milestone 1 is not affected. The question still has to be answered before transition work.
+- **Q1 (tailsitter fit):** narrowed. ArduPilot documents "Copter Motor Only" tailsitters (`Q_TAILSIT_ENABLE = 2`, motors provide control in fixed-wing modes as well). The same page calls flying without control surfaces "usually not recommended". Hover for milestone 1 is not affected. The question still has to be answered before transition work. Since [#36](https://github.com/LukasReindlGit/drone-simulator/issues/36): with the X-tail flaps of #35 and `Q_TAILSIT_ENABLE 2`, unmodified Plane-4.7.3 SITL flies the example from hover to level plane flight and back (`scripts/sitl-transition.sh`), once its CG was moved forward.
 
 **Needs the owner:**
 

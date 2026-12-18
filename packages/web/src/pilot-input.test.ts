@@ -14,6 +14,7 @@ import {
   ownsKey,
   PilotController,
   PilotMessageFactory,
+  PLANE_MAPPING,
   THROTTLE_HOLD,
 } from "./pilot-input.js";
 
@@ -330,6 +331,35 @@ describe("beginner mode (#32)", () => {
     const adv = new PilotController();
     down(adv, "Enter", "Digit3");
     expect(fly(adv, [], 0.02).buttons).toEqual({ arm: true, mode: 2 });
+  });
+
+  test("plane flight: W and S are the speed around the cruise throttle, the arrows are the stick (#37)", () => {
+    const c = new PilotController();
+    c.beginner = true;
+    c.planeFlight = true;
+    expect(fly(c, [], 0.02).throttle).toBe(0.5);
+    down(c, "KeyW");
+    expect(fly(c, [], 0.02).throttle).toBeCloseTo(0.7, 12);
+    c.keyUp("KeyW");
+    down(c, "KeyS");
+    expect(fly(c, [], 0.02).throttle).toBeCloseTo(0.3, 12);
+    c.keyUp("KeyS");
+    // Left/right bank, up pushes the nose down (dive), down pulls it up (climb).
+    down(c, "ArrowLeft", "ArrowUp");
+    expect(fly(c, [], 0.02)).toMatchObject({ roll: -0.5, pitch: -0.5 });
+    c.keyUp("ArrowLeft");
+    c.keyUp("ArrowUp");
+    down(c, "ArrowDown");
+    expect(fly(c, [], 0.02).pitch).toBe(0.5);
+  });
+
+  test("F and H are the page's keys; the plane key list names the controls", () => {
+    expect(ownsKey("KeyF")).toBe(true);
+    expect(ownsKey("KeyH")).toBe(true);
+    expect(BEGINNER_MAPPING.map((r) => r.keyboard)).toEqual(expect.arrayContaining(["F", "H"]));
+    const text = PLANE_MAPPING.map((r) => r.control).join(" | ");
+    expect(text).toMatch(/hover.*Land.*Steer.*Dive \/ climb.*Speed/i);
+    expect(text).not.toMatch(/QHOVER|CRUISE|throttle/i);
   });
 
   test("T and L are the page's keys; the beginner key list names them", () => {

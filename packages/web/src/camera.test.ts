@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   CAMERA_VIEWS,
   cameraGoal,
+  chaseTauS,
   follow,
   MIN_CAMERA_HEIGHT_M,
   nextView,
@@ -17,6 +18,18 @@ describe("cameraGoal", () => {
     expect(position[2]).toBeCloseTo(1.575, 12);
     expect(target[2]).toBeCloseTo(-0.7, 12);
     expect(target[1]).toBeCloseTo(1.175, 12);
+  });
+
+  test("chase at speed: further back by 0.15 s of flight, and the camera lags less (#37)", () => {
+    // Facing east at 20 m/s, size 0.5 m: 2.25 m + 0.15·20 = 5.25 m behind.
+    const { position } = cameraGoal("chase", [10, 2, -5], [0, 1], 0.5, 20);
+    expect(position[0]).toBeCloseTo(10 - 5.25, 12);
+    expect(chaseTauS(0)).toBeCloseTo(0.35, 12);
+    expect(chaseTauS(20)).toBeCloseTo(0.15, 12);
+    expect(chaseTauS(100)).toBeCloseTo(0.1, 12);
+    // A camera that lags with τ at speed v trails its goal by v·τ: 3 m at 20 m/s here, so the
+    // aircraft stays within the 5.25 m + 3 m the chase distance leaves ahead of the camera.
+    expect(20 * chaseTauS(20)).toBeCloseTo(3, 12);
   });
 
   test("chase, facing east: behind is west (−x)", () => {

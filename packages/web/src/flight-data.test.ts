@@ -1,6 +1,13 @@
 import { describe, expect, test } from "vitest";
 import type { Q4 } from "./coords.js";
-import { climbRate, groundSpeed, heading, heightAboveGround, rotate } from "./flight-data.js";
+import {
+  climbRate,
+  groundSpeed,
+  heading,
+  heightAboveGround,
+  rotate,
+  tiltDeg,
+} from "./flight-data.js";
 
 const S = Math.SQRT1_2;
 /** Pitched up 90° about body y: the tailsitter on its pad (q = [cos 45°, 0, sin 45°, 0]). */
@@ -51,6 +58,19 @@ describe("speeds", () => {
     expect(groundSpeed([3, 4, -2])).toBe(5);
     expect(climbRate([3, 4, -2])).toBe(2);
     expect(climbRate([0, 0, 0])).toBe(0);
+  });
+});
+
+describe("tiltDeg", () => {
+  test("0 with the nose straight up, 90 level, 180 straight down (hand calculation)", () => {
+    expect(tiltDeg(NOSE_UP)).toBeCloseTo(0, 9);
+    // Identity: nose along north, level.
+    expect(tiltDeg([1, 0, 0, 0])).toBeCloseTo(90, 9);
+    // Pitched 45° up about body y: nose up component sin 45° → 45° from straight up.
+    const half = Math.PI / 8;
+    expect(tiltDeg([Math.cos(half), 0, Math.sin(half), 0])).toBeCloseTo(90 - 45, 9);
+    // Pitched 90° down: the nose points to the ground.
+    expect(tiltDeg([S, 0, -S, 0])).toBeCloseTo(180, 9);
   });
 });
 

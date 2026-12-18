@@ -286,8 +286,11 @@ describe("cgInsideRotors", () => {
     expect(cgInsideRotors(withCg([0, 0.11, 0], square))).toBe(false);
   });
 
-  test("rotors in a line cannot balance a CG in two axes", () => {
-    expect(cgInsideRotors(withCg([0, 0, 0], [rotor(-0.1, 0), rotor(0.1, 0)]))).toBe(false);
+  test("does not apply to one rotor or rotors in a line (no footprint to balance in two axes)", () => {
+    expect(cgInsideRotors(withCg([0, 0, 0], [rotor(0, 0)]))).toBe(undefined);
+    expect(cgInsideRotors(withCg([0, 0, 0], [rotor(-0.1, 0), rotor(0.1, 0)]))).toBe(undefined);
+    const line = [rotor(-0.1, 0), rotor(0, 0), rotor(0.1, 0)];
+    expect(cgInsideRotors(withCg([0, 0.05, 0], line))).toBe(undefined);
   });
 
   test("does not apply to rotors with different thrust axes, or to none", () => {

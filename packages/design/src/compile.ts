@@ -174,8 +174,11 @@ const AXIS_TOLERANCE = 1e-9;
  * Whether the rotors can hold the CG in hover. With all thrust axes parallel to a, the thrusts
  * Tᵢ ≥ 0 balance the weight's moment only if Σ Tᵢ·(pᵢ - c) × a = 0, i.e. if the CG's projection
  * onto the plane normal to a is a convex combination of the rotors' projections: it must lie
- * inside their convex hull (static moment balance; a stopped motor cannot pull). Returns
- * undefined when the axes are not all parallel, where this test does not apply.
+ * inside their convex hull (static moment balance; a stopped motor cannot pull). The interior is
+ * required: on an edge the balance needs a motor at zero thrust, which leaves no control margin.
+ * Returns undefined where this test does not apply: axes not all parallel, or fewer than three
+ * rotors off one line (one rotor or a twin cannot balance two axes by thrust alone, whatever the
+ * CG; such aircraft hold hover attitude with control surfaces).
  */
 export function cgInsideRotors(model: SimModel): boolean | undefined {
   const [first] = model.rotors;
@@ -194,7 +197,7 @@ export function cgInsideRotors(model: SimModel): boolean | undefined {
   };
   // In this plane the CG is the origin.
   const hull = convexHull(model.rotors.map((r) => project(r.positionBody)));
-  if (hull.length < 3) return false;
+  if (hull.length < 3) return undefined;
   const size = Math.max(...hull.map(([x, y]) => Math.hypot(x, y)));
   return hull.every((p, i) => {
     const q = hull[(i + 1) % hull.length] ?? p;

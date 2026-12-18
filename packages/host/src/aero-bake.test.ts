@@ -107,6 +107,14 @@ describe("findAeroBake", () => {
     expect(findAeroBake(aircraftDir([broken]), SKELETON)).toEqual({ status: "none" });
   });
 
+  test("tables that do not cover every flow direction are skipped, not flown", () => {
+    const geometry = aeroGeometry(SKELETON);
+    const grid: AeroGrid = { alphaDeg: [-30, 0, 30], betaDeg: [-90, 0, 90], airspeedMps: [10] };
+    const partial = { ...tables(SKELETON, QUICK, "quick"), grid };
+    partial.inputHash = aeroInputHash(geometry, grid, QUICK);
+    expect(findAeroBake(aircraftDir([partial]), SKELETON)).toEqual({ status: "none" });
+  });
+
   test("no bake: the browser is told so", () => {
     expect(aeroInfo({ status: "none" })).toEqual({ level: "none", stale: false });
   });

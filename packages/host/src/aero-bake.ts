@@ -52,6 +52,7 @@ export function findAeroBake(aircraftDir: string, skeleton: Skeleton): AeroBake 
       tables = JSON.parse(readFileSync(path, "utf8")) as AeroTables;
       if (tables.format !== "drone-sim/aero-tables" || tables.version !== 1) continue;
       checkTables(tables);
+      if (!coversEveryDirection(tables)) continue;
     } catch {
       continue;
     }
@@ -63,6 +64,21 @@ export function findAeroBake(aircraftDir: string, skeleton: Skeleton): AeroBake 
   const best = found.sort((a, b) => rank(b) - rank(a) || b.mtimeMs - a.mtimeMs)[0];
   if (best === undefined) return { status: "none" };
   return { status: best.current ? "current" : "stale", tables: best.tables, path: best.path };
+}
+
+/**
+ * What the physics needs to fly the tables (checkSimModel): α from -180 to 180°, β from -90 to 90°
+ * and positive airspeeds. Tables on another grid are skipped instead of failing the flight.
+ */
+function coversEveryDirection(t: AeroTables): boolean {
+  const { alphaDeg, betaDeg, airspeedMps } = t.grid;
+  return (
+    alphaDeg[0] === -180 &&
+    alphaDeg[alphaDeg.length - 1] === 180 &&
+    betaDeg[0] === -90 &&
+    betaDeg[betaDeg.length - 1] === 90 &&
+    (airspeedMps[0] ?? 0) > 0
+  );
 }
 
 /** What the browser shows about the bake (`AircraftMessage.aero`). */

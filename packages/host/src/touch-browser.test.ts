@@ -88,7 +88,7 @@ describe.skipIf(chromiumPath === undefined)("the phone controls in a headless br
         onState: gateway.onState,
         onFrame: gateway.onFrame,
       });
-      gateway.setAircraft(describeAircraft("x-wing-tailsitter", loaded.skeleton, model));
+      gateway.setAircraft(describeAircraft(loaded.aircraft.name, loaded.skeleton, model));
       gateway.setFirmwareStatus({ armed: false, mode: "QHOVER" });
       const { url } = await gateway.start();
       cleanups.push(() => gateway.close());

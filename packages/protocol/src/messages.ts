@@ -94,6 +94,21 @@ export interface MotorShape {
   spin: 1 | -1;
 }
 
+/** A round fuselage: a cylinder between two points on body x (FRD, m) with its diameter, m. */
+export interface FuselageShape {
+  nose: Vec3;
+  tail: Vec3;
+  diameter: number;
+}
+
+/**
+ * A flap as its four corners in the body frame (FRD, m), like a wing whose leading edge is the
+ * hinge line, and the wing it belongs to (`WingShape.id`).
+ */
+export interface FlapShape extends WingShape {
+  wing: string;
+}
+
 /** host → browser, when the aircraft loaded changes (and to a browser that has just connected). */
 export interface AircraftMessage {
   v: typeof PROTOCOL_VERSION;
@@ -104,6 +119,10 @@ export interface AircraftMessage {
   wings: WingShape[];
   /** In the order of `StateMessage.motors`. */
   motors: MotorShape[];
+  /** Left out for an aircraft without a fuselage of its own (the browser draws a small pod). */
+  fuselage?: FuselageShape;
+  /** Left out for an aircraft without flaps. */
+  flaps?: FlapShape[];
 }
 
 export type HostMessage = StateMessage | SessionMessage | AircraftMessage;
@@ -227,21 +246,43 @@ export function parseMessage(text: string): Message {
       };
     }
     case "aircraft": {
+      const wing = (w: unknown, where: string): WingShape => {
+        const o = object(w, where);
+        return {
+          id: str(o.id, `${where}.id`),
+          root_le: vec3(o.root_le, `${where}.root_le`),
+          root_te: vec3(o.root_te, `${where}.root_te`),
+          tip_le: vec3(o.tip_le, `${where}.tip_le`),
+          tip_te: vec3(o.tip_te, `${where}.tip_te`),
+        };
+      };
+      let fuselage: FuselageShape | undefined;
+      if (m.fuselage !== undefined) {
+        const o = object(m.fuselage, "fuselage");
+        const diameter = finite(o.diameter, "fuselage.diameter");
+        if (!(diameter > 0))
+          throw new ProtocolError("fuselage.diameter: expected a positive number");
+        fuselage = {
+          nose: vec3(o.nose, "fuselage.nose"),
+          tail: vec3(o.tail, "fuselage.tail"),
+          diameter,
+        };
+      }
       return {
         v: PROTOCOL_VERSION,
         type: "aircraft",
         name: str(m.name, "name"),
         cg: vec3(m.cg, "cg"),
-        wings: list(m.wings, "wings").map((w, i): WingShape => {
-          const o = object(w, `wings[${i}]`);
-          return {
-            id: str(o.id, `wings[${i}].id`),
-            root_le: vec3(o.root_le, `wings[${i}].root_le`),
-            root_te: vec3(o.root_te, `wings[${i}].root_te`),
-            tip_le: vec3(o.tip_le, `wings[${i}].tip_le`),
-            tip_te: vec3(o.tip_te, `wings[${i}].tip_te`),
-          };
-        }),
+        wings: list(m.wings, "wings").map((w, i) => wing(w, `wings[${i}]`)),
+        ...(fuselage === undefined ? {} : { fuselage }),
+        ...(m.flaps === undefined
+          ? {}
+          : {
+              flaps: list(m.flaps, "flaps").map((f, i): FlapShape => {
+                const where = `flaps[${i}]`;
+                return { ...wing(f, where), wing: str(object(f, where).wing, `${where}.wing`) };
+              }),
+            }),
         motors: list(m.motors, "motors").map((x, i): MotorShape => {
           const o = object(x, `motors[${i}]`);
           if (o.spin !== 1 && o.spin !== -1) {

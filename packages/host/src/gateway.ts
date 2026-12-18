@@ -108,6 +108,27 @@ export function describeAircraft(name: string, skeleton: Skeleton, model: SimMod
         axis: s.thrustAxisBody,
         spin: s.spin,
       })),
+      ...(skeleton.fuselage === undefined
+        ? {}
+        : {
+            fuselage: {
+              nose: skeleton.fuselage.noseBody,
+              tail: skeleton.fuselage.tailBody,
+              diameter: skeleton.fuselage.diameterM,
+            },
+          }),
+      ...(skeleton.flaps === undefined
+        ? {}
+        : {
+            flaps: skeleton.flaps.map((f) => ({
+              id: f.id,
+              wing: f.wingId,
+              root_le: f.rootLeadingEdge,
+              root_te: f.rootTrailingEdge,
+              tip_le: f.tipLeadingEdge,
+              tip_te: f.tipTrailingEdge,
+            })),
+          }),
     },
   };
 }

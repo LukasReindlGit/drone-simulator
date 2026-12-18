@@ -2,7 +2,7 @@
 
 Design small drones, RC planes and hybrids, fly them virtually with a real open-source flight controller, and only then 3D print them.
 
-**Status:** early development. You can fly the example X-wing tailsitter on a little map in the browser, with the keyboard or a gamepad, controlled by real ArduPilot firmware (see [Fly it](#fly-it)). There is no builder UI yet.
+**Status:** early development. You can fly the example tailsitter (a long body with an X-shaped main wing and a smaller X of four motor arms at the tail, see [the airframe concept](docs/10-airframe-concept.md)) on a little map in the browser, with the keyboard or a gamepad, controlled by real ArduPilot firmware (see [Fly it](#fly-it)). There is no builder UI yet.
 
 ## Fly it
 
@@ -130,7 +130,7 @@ scripts/check.sh packages/physics   # the same, but only the tests matching a se
 scripts/node.sh pnpm format         # format all files with Biome
 scripts/node.sh pnpm <command>      # any other pnpm command
 scripts/sitl-smoke.sh               # build the pinned ArduPlane SITL image and smoke-test it (CI job)
-scripts/sitl-hover.sh               # closed-loop hover of the X-wing tailsitter on real SITL (CI job)
+scripts/sitl-hover.sh               # closed-loop hover of the example tailsitter on real SITL (CI job)
 scripts/sitl-session.sh             # the session on real SITL, SITL killed mid-flight (CI job)
 scripts/fly-e2e.sh                  # fly.sh flown with key events in a headless browser (CI job)
 scripts/fly-e2e.sh --remote         # the same in remote mode: login, one pilot, logout (CI job)
@@ -150,3 +150,4 @@ The first SITL image build compiles ArduPilot and takes 10 to 20 minutes; later 
 - [Software architecture](docs/07-architecture.md)
 - [Aerodynamics and mass properties](docs/08-aerodynamics-and-mass.md)
 - [Art direction](docs/09-art-direction.md)
+- [Airframe concept](docs/10-airframe-concept.md)

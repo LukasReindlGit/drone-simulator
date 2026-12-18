@@ -1,5 +1,5 @@
 // `node packages/host/dist/fly-main.js`: what scripts/fly.sh runs, inside SITL's network namespace
-// (#22). Flies the example X-wing tailsitter until the browser asks for a reset (exit code
+// (#22). Flies the example tailsitter until the browser asks for a reset (exit code
 // RESET_EXIT_CODE: the script restarts SITL and this host) or the process gets SIGINT or SIGTERM
 // (exit code 0). Environment:
 //   DRONE_SIM_PARAMS   the parameter file SITL was started with (checked against the profile's)
@@ -46,7 +46,7 @@ async function main(): Promise<number> {
     staticDir: SITE,
     host: env.DRONE_SIM_HOST ?? "127.0.0.1",
     port: Number(env.DRONE_SIM_PORT ?? 8080),
-    name: "x-wing-tailsitter",
+    name: loaded.aircraft.name,
     skeleton: loaded.skeleton,
     model,
     launcher,

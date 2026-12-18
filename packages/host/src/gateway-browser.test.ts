@@ -58,7 +58,7 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
       onState: gateway.onState,
       onFrame: gateway.onFrame,
     });
-    gateway.setAircraft(describeAircraft("x-wing-tailsitter", loaded.skeleton, model));
+    gateway.setAircraft(describeAircraft(loaded.aircraft.name, loaded.skeleton, model));
     gateway.setFirmwareStatus({ armed: true, mode: "QHOVER" });
     const { url } = await gateway.start();
     cleanups.push(() => gateway.close());
@@ -105,7 +105,7 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
       30_000,
     );
     const early = await debug();
-    expect(early.aircraft).toBe("x-wing-tailsitter");
+    expect(early.aircraft).toBe("x-tail-tailsitter");
 
     // The HUD shows the session state, armed, mode and a real-time factor near 1.
     await waitForPage(page, "document.getElementById('hud-rtf').textContent.endsWith('×')", 30_000);

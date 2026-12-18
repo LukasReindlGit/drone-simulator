@@ -1,4 +1,4 @@
-// The session against unmodified ArduPlane SITL (#9): fly the example X-wing tailsitter up to a
+// The session against unmodified ArduPlane SITL (#9): fly the example tailsitter up to a
 // hover, then kill SITL from outside while it hovers. The session must end in
 // failed(sitl_exited), with the physics frozen at the last good state and the flight log complete.
 //

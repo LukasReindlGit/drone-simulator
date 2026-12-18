@@ -23,6 +23,8 @@ export interface TouchSticksValue {
   pitch: number;
   yaw: number;
   throttle: number;
+  /** The left stick's vertical deflection with the dead zone, finger up positive (beginner mode). */
+  lift: number;
 }
 
 /** Where a stick's knob sits, each -1..1 from the stick's centre; y grows downwards on screen. */
@@ -74,6 +76,11 @@ export class TouchSticks {
   private readonly grabs = new Map<number, Grab>();
   /** The left stick's throttle: stays after release. Starts low, as the keyboard's. */
   private throttle = 0;
+  /**
+   * Beginner mode (#32): the left stick springs back like the others (its vertical travel is
+   * `lift`, climb and descend) and its knob follows the finger instead of showing a throttle level.
+   */
+  sprung = false;
   constructor(private readonly radiusPx = STICK_RADIUS_PX) {}
 
   /** A finger landed on `stick` at (x, y). Ignored when that stick already has a finger. */
@@ -107,6 +114,11 @@ export class TouchSticks {
     this.grabs.clear();
   }
 
+  /** The throttle goes to the hold position (leaving beginner mode in the air must not drop it). */
+  holdThrottle(): void {
+    this.throttle = 0.5;
+  }
+
   /** The throttle goes back to zero (a new flight on the pad). */
   resetThrottle(): void {
     this.throttle = 0;
@@ -135,13 +147,15 @@ export class TouchSticks {
       pitch: deadzone(right.y),
       yaw: deadzone(left.x),
       throttle: this.throttle,
+      // Finger up is up: beginner mode climbs with it (the sprung stick, no throttle level).
+      lift: -deadzone(left.y) || 0,
     };
   }
 
   /** Where the knob of `stick` is, for drawing. The left knob's height is the throttle, always. */
   knob(stick: StickName): Knob {
     const o = this.offsetOf(stick);
-    return stick === "left" ? { x: o.x, y: 1 - 2 * this.throttle } : o;
+    return stick === "left" && !this.sprung ? { x: o.x, y: 1 - 2 * this.throttle } : o;
   }
 
   /** Where the finger on `stick` landed, or undefined while none touches it. */
@@ -158,7 +172,7 @@ export class TouchSticks {
   baseCentre(stick: StickName): { x: number; y: number } | undefined {
     const g = [...this.grabs.values()].find((x) => x.stick === stick);
     if (g === undefined) return undefined;
-    if (stick === "right") return { x: g.x0, y: g.y0 };
+    if (stick === "right" || this.sprung) return { x: g.x0, y: g.y0 };
     const knob = this.knob("left");
     return { x: g.x0, y: g.y0 + (g.oy - knob.y) * this.radiusPx };
   }

@@ -10,12 +10,11 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import WebSocket from "ws";
 import { Auth, CONTENT_SECURITY_POLICY, LOCKOUT_BASE_S } from "./auth.js";
 import {
-  BUSY_REASON,
-  CLOSE_BUSY,
   CLOSE_LOGGED_OUT,
   CLOSE_REPLACED,
   Gateway,
   type GatewayOptions,
+  REPLACED_REASON,
 } from "./gateway.js";
 
 const PASSWORD = "correct horse battery";
@@ -311,28 +310,30 @@ describe("remote mode: slow logins", () => {
 });
 
 describe("remote mode: one pilot, logout, expiry", () => {
-  test("a second login is told someone else is flying; the same login takes over", async () => {
+  test("a new login takes over from an older one and the old page is told (#32)", async () => {
     await start();
     const alice = await cookieFor("203.0.113.10");
     const bob = await cookieFor("203.0.113.11");
     const first = (await openSocket({ cookie: alice, origin: ORIGIN })).ws as WebSocket;
-    const second = await openSocket({ cookie: bob, origin: ORIGIN });
-    // The upgrade succeeds, then the host closes it with the reason, so the page can show it.
-    const refused = await closed(second.ws as WebSocket);
-    expect(refused).toEqual({ code: CLOSE_BUSY, reason: BUSY_REASON });
-    expect(first.readyState).toBe(WebSocket.OPEN);
-    // Alice reconnects (a reload): the new connection flies, the old one ends.
     const firstClosed = closed(first);
-    const again = (await openSocket({ cookie: alice, origin: ORIGIN })).ws as WebSocket;
-    expect((await firstClosed).code).toBe(CLOSE_REPLACED);
+    // Bob logged in with the same password later: he flies, the first page is told it was replaced.
+    const second = (await openSocket({ cookie: bob, origin: ORIGIN })).ws as WebSocket;
+    expect(await firstClosed).toEqual({ code: CLOSE_REPLACED, reason: REPLACED_REASON });
+    expect(second.readyState).toBe(WebSocket.OPEN);
+    // The same login connecting again (a reload) takes over from its own older connection.
+    const secondClosed = closed(second);
+    const again = (await openSocket({ cookie: bob, origin: ORIGIN })).ws as WebSocket;
+    expect((await secondClosed).code).toBe(CLOSE_REPLACED);
     expect(again.readyState).toBe(WebSocket.OPEN);
-    // Once Alice has gone, Bob may fly.
-    const gone = closed(again);
-    again.close();
-    await gone;
-    await new Promise((r) => setTimeout(r, 50));
-    const bobFlies = await openSocket({ cookie: bob, origin: ORIGIN });
-    expect(bobFlies.ws?.readyState).toBe(WebSocket.OPEN);
+  });
+
+  test("a stranger without the password cannot take over", async () => {
+    await start();
+    const alice = await cookieFor("203.0.113.10");
+    const first = (await openSocket({ cookie: alice, origin: ORIGIN })).ws as WebSocket;
+    const stranger = await openSocket({ origin: ORIGIN });
+    expect(stranger.status).toBe(401);
+    expect(first.readyState).toBe(WebSocket.OPEN);
   });
 
   test("logout ends the cookie and the open connection", async () => {

@@ -12,12 +12,14 @@ import {
 } from "@drone-sim/protocol";
 import { PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { AircraftView } from "./aircraft-view.js";
+import { type AssistObservation, FlightAssist } from "./beginner.js";
 import { type CameraView, cameraGoal, follow, nextView, VIEW_LABEL } from "./camera.js";
 import { nedToThree } from "./coords.js";
 import { heading, heightAboveGround } from "./flight-data.js";
 import { hudText } from "./hud.js";
 import { SnapshotBuffer } from "./interpolation.js";
 import {
+  BEGINNER_MAPPING,
   MAPPING,
   ownsKey,
   PILOT_RATE_HZ,
@@ -31,10 +33,9 @@ import { ShadowBlob, World } from "./world.js";
 import "./style.css";
 
 /**
- * The host's WebSocket close codes (packages/host/src/gateway.ts): someone else flies; this login
- * connected again elsewhere; the login ran out or logged out.
+ * The host's WebSocket close codes (packages/host/src/gateway.ts): a newer login took over the
+ * flight; the login ran out or logged out.
  */
-const CLOSE_BUSY = 4000;
 const CLOSE_REPLACED = 4001;
 const CLOSE_LOGGED_OUT = 4002;
 
@@ -56,8 +57,17 @@ interface DebugInfo {
   resetsSent: number;
   /** WebSocket connections opened (a reset restarts the host: one more). */
   connections: number;
-  /** Why the host turned the connection away (remote mode: someone else flies), if it did. */
+  /** Why the host ended the connection (remote mode: a newer login took over), if it did. */
   linkMessage: string | undefined;
+  /** Beginner mode (the default) or the advanced controls. */
+  beginner: boolean;
+  /** The take-off assist's phase (beginner mode). */
+  assistPhase: string;
+  /** The status line the beginner screen shows. */
+  assistText: string;
+  /** Take-off and Land presses, by key or button. */
+  takeOffsRequested: number;
+  landsRequested: number;
 }
 
 // The page's CSS takes its colours from the palette (index.html uses only these variables).
@@ -97,6 +107,11 @@ const debug: DebugInfo = {
   resetsSent: 0,
   connections: 0,
   linkMessage: undefined,
+  beginner: true,
+  assistPhase: "idle",
+  assistText: "",
+  takeOffsRequested: 0,
+  landsRequested: 0,
 };
 window.__droneSim = debug;
 
@@ -137,8 +152,25 @@ const hud = {
 };
 const cameraLabel = field("camera-label");
 
+/** What the take-off assist reads of the flight. */
+function observation(): AssistObservation {
+  return {
+    flying: session?.state === "flying",
+    readyToArm: session?.ready_to_arm === true,
+    armed: session?.armed ?? null,
+    mode: session?.mode ?? null,
+    heightM: debug.heightM,
+    manualClimb: controller.manualClimb,
+  };
+}
+
 function updateHud(): void {
   const text = hudText(connected, session, buffer.latest, debug.heightM);
+  // Beginner mode: plain progress text (a crash, a lost link or a reset still say what they must).
+  const o = observation();
+  debug.assistPhase = assist.phase;
+  debug.assistText = assist.text(o);
+  if (beginner && connected && o.flying) text.hint = debug.assistText;
   if (resetting) text.hint = "Resetting: a fresh flight controller on the pad…";
   if (debug.linkMessage !== undefined) text.hint = debug.linkMessage;
   document.body.dataset.link = debug.linkMessage === undefined ? "ok" : "busy";
@@ -148,6 +180,19 @@ function updateHud(): void {
   document.body.dataset.session = session?.state ?? "unknown";
   document.body.dataset.armed = String(session?.armed === true);
   document.body.dataset.ready = String(session?.ready_to_arm === true);
+  document.body.dataset.phase = assist.phase;
+  // Take off only from the ground, and not waiting for "ready to arm": a firmware sitting in QLAND
+  // (after a failsafe) is not armable until Take off has selected the hover mode. Land only once
+  // the motors have been asked to start.
+  for (const button of [beginnerUi.takeoff, touchFlight.takeoff]) {
+    button.disabled = assist.phase !== "idle" || !o.flying;
+  }
+  for (const button of [beginnerUi.land, touchFlight.land]) {
+    button.disabled = assist.phase === "idle" || assist.phase === "landing";
+  }
+  // The first-visit hint stays until the first take-off.
+  beginnerUi.first.hidden = seenFirstTakeOff;
+  touchFlight.first.hidden = seenFirstTakeOff;
 }
 
 function onMessage(m: HostMessage): void {
@@ -180,6 +225,101 @@ const messages = new PilotMessageFactory();
 // Two on-screen sticks, on touch devices or when the pilot switches them on (#26).
 const touchUi = new TouchUi();
 let socket: WebSocket | undefined;
+
+// Beginner mode (#32) is the default; the advanced switch is remembered.
+const ADVANCED_KEY = "drone-sim-advanced";
+const SEEN_KEY = "drone-sim-took-off";
+const store = {
+  get(key: string): string | null {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null; // Storage may be blocked (private mode): the defaults apply.
+    }
+  },
+  set(key: string, value: string): void {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Not remembered.
+    }
+  },
+};
+const assist = new FlightAssist();
+let beginner = store.get(ADVANCED_KEY) !== "on";
+/** The pilot has taken off once: the first-visit hint goes away for good. */
+let seenFirstTakeOff = store.get(SEEN_KEY) === "yes";
+const beginnerUi = {
+  takeoff: field("takeoff-button") as HTMLButtonElement,
+  land: field("land-button") as HTMLButtonElement,
+  first: field("beginner-first"),
+  mapping: field("beginner-mapping"),
+};
+const touchFlight = {
+  takeoff: field("touch-takeoff") as HTMLButtonElement,
+  land: field("touch-land") as HTMLButtonElement,
+  first: field("touch-first"),
+};
+const advancedToggle = field("advanced-toggle");
+
+function setBeginner(on: boolean): void {
+  beginner = on;
+  debug.beginner = on;
+  controller.beginner = on;
+  touchUi.sticks.sprung = on;
+  if (!on) assist.reset();
+  document.body.dataset.beginner = String(on);
+  advancedToggle.textContent = `Advanced controls: ${on ? "off" : "on"}`;
+  advancedToggle.setAttribute("aria-pressed", String(!on));
+  field("touch-left-label").textContent = on ? "UP / DOWN · TURN" : "THROTTLE · YAW";
+  field("touch-right-label").textContent = on ? "MOVE" : "PITCH · ROLL";
+  updateHud();
+}
+advancedToggle.addEventListener("click", () => {
+  // Switching to advanced in the air: the throttle stays at "hold height" instead of dropping to 0
+  // (beginner mode never moved the advanced throttle). On the ground it stays low, to arm.
+  if (beginner && (debug.heightM ?? 0) > 0.15) {
+    controller.holdThrottle();
+    touchUi.sticks.holdThrottle();
+  }
+  setBeginner(!beginner);
+  store.set(ADVANCED_KEY, beginner ? "off" : "on");
+});
+
+function takeOff(): void {
+  if (!beginner) return;
+  debug.takeOffsRequested++;
+  assist.takeOff();
+  if (assist.phase === "starting") {
+    seenFirstTakeOff = true;
+    store.set(SEEN_KEY, "yes");
+  }
+  updateHud();
+}
+function land(): void {
+  if (!beginner) return;
+  debug.landsRequested++;
+  assist.land();
+  updateHud();
+}
+for (const button of [beginnerUi.takeoff, touchFlight.takeoff]) {
+  button.addEventListener("click", takeOff);
+}
+for (const button of [beginnerUi.land, touchFlight.land]) button.addEventListener("click", land);
+for (const row of BEGINNER_MAPPING) {
+  const tr = document.createElement("tr");
+  const keys = document.createElement("td");
+  for (const [i, key] of row.keyboard.split(" / ").entries()) {
+    if (i > 0) keys.append(" ");
+    const kbd = document.createElement("kbd");
+    kbd.textContent = key;
+    keys.append(kbd);
+  }
+  const what = document.createElement("td");
+  what.textContent = row.control;
+  tr.append(keys, what);
+  beginnerUi.mapping.append(tr);
+}
 const pilotUi = {
   source: field("pilot-source"),
   throttle: field("throttle-fill"),
@@ -243,6 +383,7 @@ function reset(): void {
   socket.send(encodeMessage({ v: PROTOCOL_VERSION, type: "reset" }));
   debug.resetsSent++;
   controller.resetSwitches();
+  assist.reset();
   touchUi.sticks.resetThrottle();
   resetting = true;
   updateHud();
@@ -259,6 +400,8 @@ window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
   if (e.code === "KeyC") switchCamera();
   else if (e.code === "KeyR") reset();
+  else if (e.code === "KeyT") takeOff();
+  else if (e.code === "KeyL") land();
   controller.keyDown(e.code);
 });
 window.addEventListener("keyup", (e) => controller.keyUp(e.code));
@@ -272,6 +415,14 @@ function sendPilot(): void {
   const touch = touchUi.on
     ? { ...touchUi.sticks.value(), active: touchUi.sticks.active }
     : undefined;
+  if (beginner) {
+    // The take-off assist moves the arm and mode switches and the climb; a pilot pushing up or
+    // down (W/S, the left stick) always wins.
+    const actions = assist.update(observation(), dtS);
+    if (actions.modeSwitch !== undefined) controller.setMode(actions.modeSwitch);
+    if (actions.arm !== undefined) controller.setArmed(actions.arm);
+    controller.assistThrottle = assist.throttle(debug.heightM);
+  }
   const input = controller.read(navigator.getGamepads(), dtS, touch);
   if (input === undefined) {
     // The gamepad went away: send nothing, so the host's failsafe takes over.
@@ -329,15 +480,10 @@ function connect(): void {
   });
   ws.addEventListener("close", (event) => {
     connected = false;
-    if (event.code === CLOSE_BUSY) {
-      // Remote mode: one pilot at a time. Ask again now and then.
-      debug.linkMessage = event.reason || "Someone else is flying right now.";
-      updateHud();
-      setTimeout(connect, 5000);
-      return;
-    }
     if (event.code === CLOSE_REPLACED) {
-      debug.linkMessage = "This login flies in another window now. Reload this page to fly here.";
+      // A newer login took over (one shared password: every login is the owner).
+      debug.linkMessage =
+        "You were replaced: this login flies in another window now. Reload this page to fly here.";
       updateHud();
       return;
     }
@@ -423,7 +569,7 @@ function frame(): void {
 
 window.addEventListener("resize", resize);
 resize();
-updateHud();
+setBeginner(beginner);
 showLogout();
 connect();
 requestAnimationFrame(frame);

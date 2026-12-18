@@ -35,6 +35,8 @@ export interface StateMessage {
   motors: number[];
   /** Real-time factor (simulation seconds per wall-clock second), null before it is measured. */
   rtf: number | null;
+  /** CG velocity in the NED world, m/s (#22: the HUD's speed). Optional for older hosts. */
+  vel_ned?: Vec3;
 }
 
 /** browser → host, about 50 Hz. `seq` grows by one per message; the host drops old ones. */
@@ -55,6 +57,22 @@ export interface SessionMessage {
   armed: boolean | null;
   /** The firmware's flight mode name; null while unknown. */
   mode: string | null;
+  /**
+   * Whether the firmware's pre-arm checks pass (MAVLink SYS_STATUS), so the arm switch will arm;
+   * null while unknown (#22). Optional for older hosts.
+   */
+  ready_to_arm?: boolean | null;
+  /** The firmware's newest status text, e.g. why it refused to arm (#22). Optional. */
+  text?: string;
+}
+
+/**
+ * browser → host: start the flight over, the aircraft back on its pad with a freshly started
+ * firmware (#22: "reset after a crash"). Allowed in any session state.
+ */
+export interface ResetMessage {
+  v: typeof PROTOCOL_VERSION;
+  type: "reset";
 }
 
 /** One wing as its four corners in the body frame (FRD, m): leading and trailing edge, root and tip. */
@@ -89,7 +107,7 @@ export interface AircraftMessage {
 }
 
 export type HostMessage = StateMessage | SessionMessage | AircraftMessage;
-export type BrowserMessage = PilotMessage;
+export type BrowserMessage = PilotMessage | ResetMessage;
 export type Message = HostMessage | BrowserMessage;
 
 /** A message that is not valid protocol v1. The text says what is wrong. */
@@ -158,8 +176,11 @@ export function parseMessage(text: string): Message {
         q_ned_frd: numbers(m.q_ned_frd, 4, "q_ned_frd") as unknown as Quat,
         motors: list(m.motors, "motors").map((x, i) => finite(x, `motors[${i}]`)),
         rtf,
+        ...(m.vel_ned === undefined ? {} : { vel_ned: vec3(m.vel_ned, "vel_ned") }),
       };
     }
+    case "reset":
+      return { v: PROTOCOL_VERSION, type: "reset" };
     case "pilot": {
       const buttons = object(m.buttons, "buttons");
       if (typeof buttons.arm !== "boolean")
@@ -190,6 +211,10 @@ export function parseMessage(text: string): Message {
       if (m.mode !== null && typeof m.mode !== "string") {
         throw new ProtocolError("mode: expected a string or null");
       }
+      const ready = m.ready_to_arm;
+      if (ready !== undefined && ready !== null && typeof ready !== "boolean") {
+        throw new ProtocolError("ready_to_arm: expected a boolean or null");
+      }
       return {
         v: PROTOCOL_VERSION,
         type: "session",
@@ -197,6 +222,8 @@ export function parseMessage(text: string): Message {
         ...(m.detail === undefined ? {} : { detail: str(m.detail, "detail") }),
         armed: m.armed,
         mode: m.mode,
+        ...(ready === undefined ? {} : { ready_to_arm: ready }),
+        ...(m.text === undefined ? {} : { text: str(m.text, "text") }),
       };
     }
     case "aircraft": {

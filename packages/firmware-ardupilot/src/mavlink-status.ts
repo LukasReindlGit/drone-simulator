@@ -1,15 +1,25 @@
-// A minimal, read-only MAVLink reader: armed state, flight mode and status texts of ArduPlane.
+// A minimal, read-only MAVLink reader: armed state, flight mode, pre-arm state and status texts of
+// ArduPlane.
 // Enough for headless tests to see what the firmware does; the session's full MAVLink client comes
 // later (docs/07-architecture.md section 4, "MAVLink"). Wire format: MAVLink 1 and 2 serialization
 // (mavlink.io/en/guide/serialization.html), message definitions from common.xml.
 import { connect, type Socket } from "node:net";
 import { PLANE_MODE } from "./copter-tailsitter.js";
 
-/** HEARTBEAT (id 0) and STATUSTEXT (id 253): the only messages decoded. CRC_EXTRA from common.xml. */
+/**
+ * HEARTBEAT (id 0), SYS_STATUS (id 1) and STATUSTEXT (id 253): the only messages decoded.
+ * CRC_EXTRA from common.xml; `minLength` is the payload without MAVLink 2 extension fields.
+ */
 const MESSAGES: Record<number, { crcExtra: number; minLength: number }> = {
   0: { crcExtra: 50, minLength: 9 },
+  1: { crcExtra: 124, minLength: 31 },
   253: { crcExtra: 83, minLength: 51 },
 };
+/**
+ * MAV_SYS_STATUS_PREARM_CHECK (common.xml, MAV_SYS_STATUS_SENSOR): set in "present" when the
+ * autopilot reports its pre-arm checks, and in "health" while they pass.
+ */
+export const SYS_STATUS_PREARM_CHECK = 0x10000000;
 const STX_V1 = 0xfe;
 const STX_V2 = 0xfd;
 /** MAV_MODE_FLAG_SAFETY_ARMED in HEARTBEAT.base_mode. */
@@ -120,6 +130,19 @@ export function decodeHeartbeat(p: Uint8Array): Heartbeat {
   };
 }
 
+/**
+ * Whether the pre-arm checks pass, from a SYS_STATUS payload; null if the autopilot does not report
+ * them. Wire order (sorted by size): onboard_control_sensors_present u32, _enabled u32, _health u32,
+ * then smaller fields.
+ */
+export function decodePrearm(p: Uint8Array): boolean | null {
+  const view = new DataView(p.buffer, p.byteOffset, p.byteLength);
+  const present = view.getUint32(0, true);
+  const health = view.getUint32(8, true);
+  if ((present & SYS_STATUS_PREARM_CHECK) === 0) return null;
+  return (health & SYS_STATUS_PREARM_CHECK) !== 0;
+}
+
 /** STATUSTEXT: severity u8, then text char[50], NUL-terminated unless it fills all 50. */
 export function decodeStatusText(p: Uint8Array): { severity: number; text: string } {
   const raw = p.subarray(1, 51);
@@ -151,6 +174,8 @@ export interface FirmwareStatus {
   texts: string[];
   /** Number of armed↔disarmed changes seen. */
   armChanges: number;
+  /** Whether the pre-arm checks pass (SYS_STATUS); null until reported. */
+  readyToArm: boolean | null;
 }
 
 /**
@@ -164,6 +189,7 @@ export class MavlinkStatusClient {
     mode: "unknown",
     texts: [],
     armChanges: 0,
+    readyToArm: null,
   };
   private readonly parser = new MavlinkParser();
   /**
@@ -215,6 +241,8 @@ export class MavlinkStatusClient {
       this.status.connected = true;
       this.status.armed = hb.armed;
       this.status.mode = PLANE_MODE_NAMES.get(hb.customMode) ?? `mode ${hb.customMode}`;
+    } else if (m.msgId === 1) {
+      this.status.readyToArm = decodePrearm(m.payload);
     } else if (m.msgId === 253) {
       this.status.texts.push(decodeStatusText(m.payload).text);
     }

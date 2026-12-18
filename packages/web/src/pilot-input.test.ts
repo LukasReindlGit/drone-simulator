@@ -6,10 +6,13 @@ import {
   deadzone,
   type GamepadLike,
   gamepadSticks,
+  KEY_THROTTLE_RATE,
   keyboardSticks,
+  keyboardThrottle,
   MAPPING,
   PilotController,
   PilotMessageFactory,
+  THROTTLE_HOLD,
 } from "./pilot-input.js";
 
 /** A mocked standard gamepad: sticks (lx, ly, rx, ry) and the indices of the buttons held. */
@@ -22,9 +25,9 @@ function pad(axes: [number, number, number, number], pressed: number[] = []): Ga
   };
 }
 
-/** The input of a read that must produce one. */
-function fly(c: PilotController, pads: readonly (GamepadLike | null)[]) {
-  const input = c.read(pads);
+/** The input of a read that must produce one; `dtS` since the last read (default: none). */
+function fly(c: PilotController, pads: readonly (GamepadLike | null)[], dtS = 0) {
+  const input = c.read(pads, dtS);
   if (input === undefined) throw new Error("no pilot input");
   return input;
 }
@@ -61,20 +64,29 @@ describe("gamepad sticks", () => {
 });
 
 describe("keyboard sticks", () => {
-  test("no key: centred, throttle 0.5", () => {
-    expect(keyboardSticks(new Set())).toEqual({ roll: 0, pitch: 0, yaw: 0, throttle: 0.5 });
+  test("no key: centred, and the throttle as given", () => {
+    expect(keyboardSticks(new Set(), 0.3)).toEqual({ roll: 0, pitch: 0, yaw: 0, throttle: 0.3 });
   });
 
-  test("each key moves its own stick the right way; opposite keys cancel", () => {
-    expect(keyboardSticks(new Set(["KeyW"])).throttle).toBe(0.75);
-    expect(keyboardSticks(new Set(["KeyS"])).throttle).toBe(0.25);
-    expect(keyboardSticks(new Set(["KeyD"])).yaw).toBe(0.5);
-    expect(keyboardSticks(new Set(["KeyA"])).yaw).toBe(-0.5);
-    expect(keyboardSticks(new Set(["ArrowUp"])).pitch).toBe(-0.5);
-    expect(keyboardSticks(new Set(["ArrowDown"])).pitch).toBe(0.5);
-    expect(keyboardSticks(new Set(["ArrowRight"])).roll).toBe(0.5);
-    expect(keyboardSticks(new Set(["ArrowLeft"])).roll).toBe(-0.5);
-    expect(keyboardSticks(new Set(["KeyW", "KeyS"])).throttle).toBe(0.5);
+  test("each key moves its own stick the right way", () => {
+    expect(keyboardSticks(new Set(["KeyD"]), 0).yaw).toBe(0.5);
+    expect(keyboardSticks(new Set(["KeyA"]), 0).yaw).toBe(-0.5);
+    expect(keyboardSticks(new Set(["ArrowUp"]), 0).pitch).toBe(-0.5);
+    expect(keyboardSticks(new Set(["ArrowDown"]), 0).pitch).toBe(0.5);
+    expect(keyboardSticks(new Set(["ArrowRight"]), 0).roll).toBe(0.5);
+    expect(keyboardSticks(new Set(["ArrowLeft"]), 0).roll).toBe(-0.5);
+  });
+
+  test("the throttle moves while W or S is held, stays put otherwise, within 0..1", () => {
+    // Hand calculation: 0.5 per second for 0.4 s is 0.2.
+    expect(keyboardThrottle(0.3, new Set(["KeyW"]), 0.4)).toBeCloseTo(0.5, 12);
+    expect(keyboardThrottle(0.3, new Set(["KeyS"]), 0.4)).toBeCloseTo(0.1, 12);
+    expect(keyboardThrottle(0.3, new Set(), 10)).toBe(0.3);
+    expect(keyboardThrottle(0.3, new Set(["KeyW", "KeyS"]), 1)).toBe(0.3);
+    expect(keyboardThrottle(0.9, new Set(["KeyW"]), 1)).toBe(1);
+    expect(keyboardThrottle(0.1, new Set(["KeyS"]), 1)).toBe(0);
+    expect(keyboardThrottle(0.3, new Set(["KeyW"]), -1)).toBe(0.3);
+    expect(KEY_THROTTLE_RATE).toBe(0.5);
   });
 });
 
@@ -108,17 +120,37 @@ describe("PilotController", () => {
 
   test("no gamepad: the keyboard flies, with Enter, Backspace and 1/2/3 as switches", () => {
     const c = new PilotController();
+    expect(fly(c, []).throttle).toBe(0);
     expect(c.keyDown("Enter")).toBe(true);
     expect(c.keyDown("Digit2")).toBe(true);
     expect(c.keyDown("KeyW")).toBe(true);
     expect(c.keyDown("KeyQ")).toBe(false);
-    const p = fly(c, []);
+    const p = fly(c, [], 1.5);
     expect(c.source).toBe("keyboard");
     expect(p).toEqual({ ...NEUTRAL_PILOT, throttle: 0.75, buttons: { arm: true, mode: 1 } });
+    // W let go: the throttle stays where it is.
     c.keyUp("KeyW");
-    expect(fly(c, [null]).throttle).toBe(0.5);
+    expect(fly(c, [null], 1).throttle).toBe(0.75);
+    // Space: back to the centre, which holds the height.
+    expect(c.keyDown("Space")).toBe(true);
+    expect(fly(c, []).throttle).toBe(THROTTLE_HOLD);
     c.keyDown("Backspace");
     expect(fly(c, []).buttons.arm).toBe(false);
+  });
+
+  test("resetSwitches: disarmed, first mode, throttle low", () => {
+    const c = new PilotController();
+    c.keyDown("Enter");
+    c.keyDown("Digit3");
+    c.keyDown("Space");
+    c.resetSwitches();
+    expect(fly(c, [])).toEqual(NEUTRAL_PILOT);
+  });
+
+  test("C and R belong to the page too", () => {
+    const c = new PilotController();
+    expect(c.keyDown("KeyC")).toBe(true);
+    expect(c.keyDown("KeyR")).toBe(true);
   });
 
   test("a gamepad that never flew, or a non-standard one, is ignored: the keyboard flies", () => {
@@ -143,16 +175,17 @@ describe("PilotController", () => {
     expect(fly(c, [pad([0, 0, 0, 0])]).throttle).toBe(0.5);
     expect(c.read([])).toBeUndefined();
     // The pilot takes the keyboard on purpose.
-    c.keyDown("KeyW");
-    expect(fly(c, []).throttle).toBe(0.75);
+    c.keyDown("Space");
+    expect(fly(c, []).throttle).toBe(0.5);
     expect(c.source).toBe("keyboard");
   });
 
-  test("losing the window's focus releases the keys", () => {
+  test("losing the window's focus releases the keys: the throttle stops moving", () => {
     const c = new PilotController();
     c.keyDown("KeyW");
+    expect(fly(c, [], 0.2).throttle).toBeCloseTo(0.1, 12);
     c.releaseKeys();
-    expect(fly(c, []).throttle).toBe(0.5);
+    expect(fly(c, [], 5).throttle).toBeCloseTo(0.1, 12);
   });
 
   test("the page's own arm and mode buttons flip the same switches", () => {
@@ -180,5 +213,7 @@ describe("PilotMessageFactory", () => {
 });
 
 test("the mapping table names every control", () => {
-  expect(MAPPING.map((r) => r.control).join(" ")).toMatch(/Arm.*Disarm.*QHOVER.*QLOITER/);
+  expect(MAPPING.map((r) => r.control).join(" ")).toMatch(
+    /Arm.*Disarm.*Throttle.*Hold height.*Yaw.*Pitch.*Roll.*QHOVER.*QLOITER.*QLAND.*Camera.*Reset/,
+  );
 });

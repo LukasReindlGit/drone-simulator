@@ -44,9 +44,27 @@ export class Pacer {
   realTimeFactor: number | undefined;
 
   constructor(
-    readonly mode: PacingMode,
+    private pacingMode: PacingMode,
     private readonly clock: Clock = SYSTEM_CLOCK,
   ) {}
+
+  get mode(): PacingMode {
+    return this.pacingMode;
+  }
+
+  /**
+   * Switches the mode mid-flight. Going to real-time re-anchors the timeline at `simTimeS`, so the
+   * loop does not try to "catch up" with the simulation time that free-run raced through (#22:
+   * the firmware's start-up runs in free-run, the flight in real time).
+   */
+  setMode(mode: PacingMode, simTimeS: number): void {
+    if (mode === this.pacingMode) return;
+    this.pacingMode = mode;
+    if (mode === "real-time") {
+      this.anchorWallMs = this.clock.nowMs();
+      this.anchorSimS = simTimeS;
+    }
+  }
 
   /** Starts (or restarts, after a physics reset) the timeline: `simTimeS` happens now. */
   anchor(simTimeS: number): void {

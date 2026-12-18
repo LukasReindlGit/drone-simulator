@@ -35,6 +35,10 @@ const MAX_BUFFERED_BYTES = 1_000_000;
 export interface FirmwareStatus {
   armed: boolean | null;
   mode: string | null;
+  /** Whether the pre-arm checks pass; left out where nobody reads MAVLink's SYS_STATUS. */
+  readyToArm?: boolean | null;
+  /** The firmware's newest status text, if any. */
+  text?: string;
 }
 
 /** The aircraft message for a loaded aircraft, and the actuators its `motors` list follows. */
@@ -82,6 +86,8 @@ export function sessionMessage(state: SessionState, status: FirmwareStatus): Ses
     ...(detail === undefined ? {} : { detail }),
     armed: status.armed,
     mode: status.mode,
+    ...(status.readyToArm === undefined ? {} : { ready_to_arm: status.readyToArm }),
+    ...(status.text === undefined ? {} : { text: status.text }),
   };
 }
 
@@ -98,6 +104,7 @@ export function stateMessage(
     q_ned_frd: truth.attitudeNedFrd,
     motors,
     rtf: rtf ?? null,
+    vel_ned: truth.velocityNed,
   };
 }
 
@@ -125,6 +132,11 @@ export interface GatewayOptions {
   realTimeFactor?: () => number | undefined;
   /** A message from a browser was not valid protocol v1. It is dropped. */
   onProtocolError?: (error: Error) => void;
+  /**
+   * A browser asked to start the flight over (`reset` message). Without this option a reset
+   * message is a protocol error: nothing here could act on it.
+   */
+  onReset?: () => void;
   /** Wall-clock time in ms; the pilot timeout counts in it. Default `performance.now`. Tests inject one. */
   now?: () => number;
 }
@@ -213,7 +225,14 @@ export class Gateway {
 
   /** From the firmware's MAVLink status. */
   setFirmwareStatus(status: FirmwareStatus): void {
-    if (status.armed === this.status.armed && status.mode === this.status.mode) return;
+    if (
+      status.armed === this.status.armed &&
+      status.mode === this.status.mode &&
+      status.readyToArm === this.status.readyToArm &&
+      status.text === this.status.text
+    ) {
+      return;
+    }
     this.status = status;
     this.broadcast(sessionMessage(this.sessionState, status));
   }
@@ -239,6 +258,10 @@ export class Gateway {
       try {
         if (isBinary) throw new Error("binary messages are not part of protocol v1");
         const m = parseMessage(data.toString("utf8"));
+        if (m.type === "reset" && this.o.onReset !== undefined) {
+          this.o.onReset();
+          return;
+        }
         if (m.type !== "pilot") throw new Error(`a browser may not send "${m.type}" messages`);
         // Per connection, a stale message (reordered or repeated) is dropped.
         if (m.seq <= lastSeq) return;

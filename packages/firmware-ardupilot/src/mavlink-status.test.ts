@@ -3,12 +3,13 @@ import { describe, expect, test } from "vitest";
 import {
   crcX25,
   decodeHeartbeat,
+  decodePrearm,
   decodeStatusText,
   MavlinkParser,
   MavlinkStatusClient,
 } from "./mavlink-status.js";
 
-const CRC_EXTRA: Record<number, number> = { 0: 50, 253: 83, 30: 39 };
+const CRC_EXTRA: Record<number, number> = { 0: 50, 1: 124, 253: 83, 30: 39 };
 
 /** A MAVLink 2 frame, built by hand per the serialization spec. */
 function v2(msgId: number, payload: number[], sysId = 1, compId = 1, seq = 0): Uint8Array {
@@ -53,6 +54,17 @@ function statusText(text: string, severity = 6): number[] {
   const bytes = [...new TextEncoder().encode(text)];
   return [severity, ...bytes, ...new Array(50 - bytes.length).fill(0), 0, 0, 0];
 }
+
+/** u32 little-endian. */
+const u32 = (x: number) => [x & 0xff, (x >> 8) & 0xff, (x >> 16) & 0xff, x >>> 24];
+
+/** SYS_STATUS payload (31 bytes): present, enabled, health (u32 each), then 19 bytes of zeros. */
+function sysStatus(present: number, health: number): number[] {
+  return [...u32(present), ...u32(present), ...u32(health), ...new Array(19).fill(0)];
+}
+
+/** MAV_SYS_STATUS_PREARM_CHECK = 268435456 (common.xml), plus a gyro bit (1) as a neighbour. */
+const PREARM = 268435456;
 
 const concat = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap((p) => [...p]));
 
@@ -131,6 +143,19 @@ describe("MavlinkParser", () => {
     expect(out.map((m) => decodeHeartbeat(m.payload).customMode)).toEqual([18]);
   });
 
+  test("SYS_STATUS: the pre-arm bit of health, null when not reported", () => {
+    const [ok, failing, none] = new MavlinkParser().push(
+      concat(
+        v2(1, sysStatus(PREARM | 1, PREARM | 1)),
+        v1(1, sysStatus(PREARM | 1, 1)),
+        v2(1, sysStatus(1, 1)),
+      ),
+    );
+    expect(decodePrearm(ok?.payload as Uint8Array)).toBe(true);
+    expect(decodePrearm(failing?.payload as Uint8Array)).toBe(false);
+    expect(decodePrearm(none?.payload as Uint8Array)).toBeNull();
+  });
+
   test("a status text of exactly 50 characters has no terminator", () => {
     const text = "x".repeat(50);
     const [m] = new MavlinkParser().push(v2(253, statusText(text)));
@@ -145,6 +170,7 @@ describe("MavlinkStatusClient", () => {
       socket.write(v2(253, statusText("Throttle armed")));
       socket.write(v2(0, heartbeat(18, true)));
       socket.write(v2(0, heartbeat(0, false), 1, 2)); // another component: ignored
+      socket.write(v2(1, sysStatus(PREARM, PREARM)));
       socket.write(v2(0, heartbeat(20, true)));
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -161,6 +187,7 @@ describe("MavlinkStatusClient", () => {
         mode: "QLAND",
         texts: ["Throttle armed"],
         armChanges: 1,
+        readyToArm: true,
       });
     } finally {
       client.close();

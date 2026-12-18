@@ -175,8 +175,25 @@ export class Session {
   /** Counts sessions, so that a late firmware exit cannot interrupt a later session. */
   private generation = 0;
 
+  /** The pacing mode: `SessionOptions.pacing` until `setPacing` changes it. */
+  private pacing: PacingMode;
+  /** The pacer of the running flight, if one runs. */
+  private pacer: Pacer | undefined;
+
   constructor(private readonly o: SessionOptions) {
     this.env = o.env ?? STANDARD_ENVIRONMENT;
+    this.pacing = o.pacing;
+  }
+
+  /**
+   * Changes the pacing, also of a flight that is running (logged as a `pacing` event). Used to
+   * race through the firmware's start-up in free-run and fly in real time (#22).
+   */
+  setPacing(mode: PacingMode): void {
+    if (mode === this.pacing) return;
+    this.pacing = mode;
+    this.pacer?.setMode(mode, this.simTimeS());
+    this.recorder?.event(this.simTimeS(), "pacing", { mode });
   }
 
   /**
@@ -242,6 +259,7 @@ export class Session {
       }
     }
     this.recorder = undefined;
+    this.pacer = undefined;
     this.state = end;
     this.o.onState?.(end);
     return end;
@@ -316,7 +334,8 @@ export class Session {
     const limits = this.o.sanityLimits ?? DEFAULT_SANITY_LIMITS;
     const thresholds = this.o.crashThresholds ?? DEFAULT_CRASH_THRESHOLDS;
     const firstFrameTimeoutMs = this.o.firstFrameTimeoutMs ?? DEFAULT_FIRST_FRAME_TIMEOUT_MS;
-    const pacer = new Pacer(this.o.pacing, this.o.clock ?? SYSTEM_CLOCK);
+    const pacer = new Pacer(this.pacing, this.o.clock ?? SYSTEM_CLOCK);
+    this.pacer = pacer;
     let truth = physics.reset(flight.spawn, env);
     this.truth = truth;
     let waitedMs = 0;
@@ -482,7 +501,7 @@ export class Session {
       profile: this.o.profile.name,
       params: params === undefined ? {} : Object.fromEntries(params),
       spawn: flight.spawn,
-      pacing: this.o.pacing,
+      pacing: this.pacing,
     });
   }
 }

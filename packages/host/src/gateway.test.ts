@@ -65,7 +65,7 @@ async function start(options: Partial<GatewayOptions> = {}) {
 
 /** Connects and collects messages. `waitFor(n)` resolves when n have arrived. */
 async function connect(url: string) {
-  const ws = new WebSocket(url.replace("http", "ws") + "ws");
+  const ws = new WebSocket(`${url.replace("http", "ws")}ws`);
   sockets.push(ws);
   const received: HostMessage[] = [];
   const waiters: (() => void)[] = [];
@@ -221,6 +221,38 @@ describe("Gateway: protocol v1", () => {
     expect(errors[1]).toContain('may not send "session"');
   });
 
+  test("a reset message reaches onReset; without onReset it is a protocol error", async () => {
+    let resets = 0;
+    const { url } = await start({ onReset: () => resets++ });
+    const { ws } = await connect(url);
+    ws.send(encodeMessage({ v: 1, type: "reset" }));
+    await until(() => resets === 1);
+    await gateway?.close();
+    const errors: string[] = [];
+    const second = await start({ onProtocolError: (e) => errors.push(e.message) });
+    const other = await connect(second.url);
+    other.ws.send(encodeMessage({ v: 1, type: "reset" }));
+    await until(() => errors.length === 1);
+    expect(errors[0]).toContain('may not send "reset"');
+  });
+
+  test("readiness to arm and the firmware's text go out with the session", async () => {
+    const { gateway, url } = await start();
+    const { received, waitFor } = await connect(url);
+    await waitFor(1);
+    gateway.setFirmwareStatus({ armed: false, mode: "QHOVER", readyToArm: false, text: "a" });
+    gateway.setFirmwareStatus({ armed: false, mode: "QHOVER", readyToArm: true, text: "a" });
+    gateway.setFirmwareStatus({ armed: false, mode: "QHOVER", readyToArm: true, text: "a" });
+    gateway.setFirmwareStatus({ armed: false, mode: "QHOVER", readyToArm: true, text: "b" });
+    await waitFor(4);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(received.slice(1).map((m) => m.type === "session" && [m.ready_to_arm, m.text])).toEqual([
+      [false, "a"],
+      [true, "a"],
+      [true, "b"],
+    ]);
+  });
+
   test("no pilot message for 0.5 s: the last input comes back with failsafe set", async () => {
     let nowMs = 1000;
     const { gateway, url } = await start({ now: () => nowMs });
@@ -288,6 +320,11 @@ describe("messages from the session", () => {
     expect(message.motors).toHaveLength(4);
     expect(motorActuators).toEqual(["motor1", "motor2", "motor3", "motor4"]);
     expect(message.cg).toEqual([...XWING_TAILSITTER.cgBody]);
+  });
+
+  test("stateMessage carries the CG velocity", () => {
+    const m = stateMessage({ ...truthAt(1), velocityNed: [3, -4, 0.5] }, [], 1);
+    expect(m.vel_ned).toEqual([3, -4, 0.5]);
   });
 
   test("stateMessage rejects nothing itself, but a NaN cannot be encoded", () => {

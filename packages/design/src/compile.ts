@@ -99,6 +99,7 @@ export function compileAircraft(
       positionBody: slot.positionBody,
       thrustAxisBody: slot.thrustAxisBody,
       spin: slot.spin,
+      propDiameterM: part.prop_diameter_m,
       ...rotorCurves(part, path),
     });
     if (part.test.cells !== pack.cells && !warnings.some((w) => w.path === `${path}.test.cells`)) {

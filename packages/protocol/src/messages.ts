@@ -92,6 +92,8 @@ export interface MotorShape {
   /** Unit vector in the body frame: the direction of the thrust. */
   axis: Vec3;
   spin: 1 | -1;
+  /** Propeller diameter, m (the part's own); left out when unknown (the browser guesses). */
+  prop_diameter?: number;
 }
 
 /** A round fuselage: a cylinder between two points on body x (FRD, m) with its diameter, m. */
@@ -288,12 +290,20 @@ export function parseMessage(text: string): Message {
           if (o.spin !== 1 && o.spin !== -1) {
             throw new ProtocolError(`motors[${i}].spin: expected 1 or -1`);
           }
-          return {
+          const motor: MotorShape = {
             id: str(o.id, `motors[${i}].id`),
             pos: vec3(o.pos, `motors[${i}].pos`),
             axis: vec3(o.axis, `motors[${i}].axis`),
             spin: o.spin,
           };
+          if (o.prop_diameter !== undefined) {
+            const d = finite(o.prop_diameter, `motors[${i}].prop_diameter`);
+            if (!(d > 0)) {
+              throw new ProtocolError(`motors[${i}].prop_diameter: expected a positive number`);
+            }
+            motor.prop_diameter = d;
+          }
+          return motor;
         }),
       };
     }

@@ -46,6 +46,9 @@ Read `docs/07-architecture.md` (modules, contracts, stack) and `docs/08-aerodyna
 ## Check command
 
 `scripts/check.sh` is what CI runs. Run it before every merge; never weaken a test to get green.
+CI also runs `scripts/aero-bake.sh` (the quick aero bake of the example with real XFOIL and AVL,
+`docker/aero`); run it too when a change touches `packages/bake` or `docker/aero`. It builds the image
+only if `drone-sim-aero:xfoil6.99-avl3.52` is missing; a change to `docker/aero` must change that tag.
 CI also runs `scripts/sitl-smoke.sh` (real ArduPlane SITL in Docker, `docker/sitl`); run it too when a
 change touches the SITL image, `scripts/sitl*.sh` or the firmware link. CI then runs
 `scripts/sitl-hover.sh` (closed-loop hover of the example tailsitter); run it too when a change touches

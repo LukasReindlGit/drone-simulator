@@ -28,7 +28,7 @@ import type { Pose } from "./interpolation.js";
 import { PALETTE } from "./theme.js";
 import { disposeTree, outlined } from "./toon.js";
 
-/** Propeller radius as a fraction of the aircraft's size: a stand-in until parts carry it. */
+/** Propeller radius as a fraction of the aircraft's size: only for a host that sends no diameter. */
 const PROP_RADIUS_FRACTION = 0.16;
 /** Wing slab thickness as a fraction of the mean chord. */
 const WING_THICKNESS_FRACTION = 0.08;
@@ -80,6 +80,8 @@ export class AircraftView {
   radiusM = 0.5;
   /** The skeleton's points relative to the CG, body FRD: what touches the ground first. */
   pointsFromCg: V3[] = [];
+  /** Drawn propeller radius of each motor, m, in the order of the aircraft message's motors. */
+  propRadiiM: number[] = [];
   private props: Prop[] = [];
 
   setAircraft(a: AircraftMessage): void {
@@ -97,8 +99,9 @@ export class AircraftView {
       points.push(...corners.map(fromCg));
       const chord =
         (Math.hypot(...sub(w.root_le, w.root_te)) + Math.hypot(...sub(w.tip_le, w.tip_te))) / 2;
-      // The top side is body −z: those wings get the accent colour.
-      const color = w.tip_le[2] + w.tip_te[2] < 0 ? "aircraftAccent" : "aircraftBody";
+      // The top side is body −z: those wings get the accent colour, the lower ones a paler shade
+      // of it, so both X shapes read from the side and from behind.
+      const color = w.tip_le[2] + w.tip_te[2] < 0 ? "aircraftAccent" : "aircraftLower";
       this.group.add(
         outlined(slab(corners.map(rel), Math.max(0.004, chord * WING_THICKNESS_FRACTION)), color),
       );
@@ -142,8 +145,12 @@ export class AircraftView {
     this.group.add(outlined(body, "aircraftBody"));
     points.push(fromCg(nose), fromCg(tail));
 
-    const propRadius = radius * PROP_RADIUS_FRACTION;
+    this.propRadiiM = [];
     for (const m of a.motors) {
+      // The part's own propeller diameter from the message; a stand-in only for an old host.
+      const propRadius =
+        m.prop_diameter !== undefined ? m.prop_diameter / 2 : radius * PROP_RADIUS_FRACTION;
+      this.propRadiiM.push(propRadius);
       points.push(fromCg(m.pos));
       const axis = new Vector3(...nedToThree(m.axis)).normalize();
       const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), axis);

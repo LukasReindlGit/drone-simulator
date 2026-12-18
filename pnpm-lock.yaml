@@ -33,7 +33,11 @@ importers:
         specifier: 4.1.12
         version: 4.1.12
 
-  packages/bake: {}
+  packages/bake:
+    dependencies:
+      '@drone-sim/design':
+        specifier: workspace:*
+        version: link:../design
 
   packages/catalog:
     dependencies:

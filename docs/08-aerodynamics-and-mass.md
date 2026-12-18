@@ -35,11 +35,119 @@ There are two bake levels, producing the same table format:
 |---|---|---|
 | Input | skeleton + airfoils | the actual skin mesh |
 | Method | airfoil polars (XFOIL) + vortex lattice (AVL or VSPAERO), with a post-stall model for high angles | CFD (OpenFOAM) over a grid of angles and speeds |
-| Sees the body shape and fillets? | No | Yes |
+| Sees the body shape and fillets? | No: the fuselage only as a cylinder (a named body model) | Yes |
 | Duration | seconds to a minute | likely hours |
 | For | iterating on a design | the check before printing |
 
 The UI always shows which level a flight is using.
+
+### Quick bake: solvers and method ([#14](https://github.com/LukasReindlGit/drone-simulator/issues/14))
+
+**Status: built and run against the real solvers** (XFOIL and AVL in `docker/aero`). One command
+bakes an aircraft and draws its coefficients:
+
+```bash
+scripts/aero-bake.sh examples/x-tail-tailsitter docs/img   # tables → examples/x-tail-tailsitter/baked/
+scripts/aero-bake.sh                                       # the tests that run the real solvers
+```
+
+The bake of the example takes about 17 s. Results are not in git (`baked/` is ignored): they are
+regenerated from the aircraft file. The tables are not yet used in flight (separate issue).
+
+![Coefficients of the x-tail example over α at β = 0, one line per airspeed](img/x-tail-tailsitter-aero-alpha.svg)
+
+![The same at 15 m/s for β = 0, 10 and 30°](img/x-tail-tailsitter-aero-beta.svg)
+
+**Solvers: XFOIL 6.99 and AVL 3.52** (Mark Drela, MIT; GPL), compiled from their pinned source
+releases (SHA-256 checked) on top of the project's pinned Node image, so the bake runs them as local
+processes in one container (`docker/aero/Dockerfile`, the same pattern as `docker/browser`). Why
+these two:
+- Both are small Fortran programs, scripted over stdin and well established for small aircraft.
+  XFOIL gives viscous airfoil polars up to stall at the Reynolds number of each airspeed (about
+  5·10⁴ to 2·10⁵ at this size).
+- AVL takes each panel as its own surface at any angle around the body, so the four panels of each X
+  (dihedral and anhedral at 45°) and the tail X behind the main X need no special case. It reports
+  the forces per surface, which the method below needs.
+- VSPAERO would need OpenVSP (a large C++ build with GUI dependencies) and its own geometry model
+  for the same linear answer. OpenFOAM is the full bake.
+
+**One interface: geometry in, tables out** (`AeroSolver` in `packages/bake/src/tables.ts`).
+`aeroGeometry(skeleton)` turns the skeleton into straight tapered panels (`wing_*` → component
+`main`, `tail_*` → `tail`). The airfoil is the named placeholder `NACA 0012` until the aircraft file
+has a field for it. The tables hold CL, CD, CY (wind axes) and Cl, Cm, Cn (body axes) over α
+(-180..180°), β (-90..90°) and airspeed, with the reference values they are normalised by.
+
+**Moments about a fixed reference point:** on the centreline at the quarter point of the main X's
+mean aerodynamic chord (Raymer's trapezoid formulas). It depends only on the skeleton, so moving
+the CG never invalidates the tables. The flight loop shifts the moments to the current CG.
+
+**Cache:** `bakeAero` writes `baked/aero-<hash>.json`, where the hash is a SHA-256 over the
+geometry, the grid and the solver's id and version (canonical JSON, so key order does not matter).
+Equal inputs are read back, never baked twice. Changed inputs give a new file.
+
+**Method** (`QuickSolver` in `packages/bake/src/quick.ts`; every step names its source in the code
+and has unit tests against hand calculations):
+1. *Sections (XFOIL, `xfoil.ts`).* One viscous polar per airfoil and Reynolds number
+   (Re = V·c̄/ν of each panel at each airspeed, ISA sea level), swept from 0 to ±20°. The attached
+   part ends at the first maximum of |C_L| that is at least half the sweep's largest (a named rule:
+   it skips the laminar-bubble wiggle near 0 at Re ≈ 4·10⁴; XFOIL past the first maximum is not
+   trusted). A symmetric NACA 00xx section uses its positive sweep mirrored, so XFOIL's convergence
+   differences between the two sweeps do not make a symmetric aircraft asymmetric.
+2. *Finite span (AVL, `avl.ts`, and Prandtl's lifting line, `strips.ts`).* AVL flies each X alone at
+   α = 2° and at β = 2°. Per panel, k = AVL's normal force over the strip model's with thin-airfoil
+   sections (c_l = 2πα). In the panel's polar the section then sees α_eff = α - α_i with the induced
+   angle α_i = c_l·(1/k - 1)/(2π), and its force is tilted back by α_i (Anderson, *Fundamentals of
+   Aerodynamics*, §5.3). In the AVL model each panel is carried through to the body axis by one more
+   surface whose force is not used, so the panel roots at the body surface are not free edges. For
+   the example: k = 0.64 for the main X (Helmbold's formula gives 0.62 for its aspect ratio of 4),
+   k = 0.50 for the tail X.
+3. *Beyond stall (`poststall.ts`).* Viterna and Corrigan (NASA CP-2230, 1982) from each panel's 3D
+   stall point up to 90°, with C_D,max = 1.11 + 0.018·AR. Beyond 90° the flow comes from the
+   trailing edge: named approximation, the mirror image of forward flow (exact for a flat plate's
+   normal-force model). Centre of pressure: the quarter chord in attached flow, moving linearly to
+   mid-chord at 90° (named approximation), mirrored beyond.
+4. *Any direction by strips (`strips.ts`).* Each panel is split into 24 spanwise strips. At every
+   (α, β, V) a strip takes the part of the air-relative velocity that lies in its section plane;
+   the spanwise part is dropped (independence principle, named approximation). That gives the
+   strip's own angle of attack, whatever the panel's angle around the body. Forces and their
+   moments about the reference point are summed, and the forces turned into wind axes.
+5. *Interference between the X's.* AVL also flies the whole aircraft. Per panel,
+   f = normal force in the whole aircraft over that with its own X alone: 1.01 for the main X and
+   0.25 for the tail X, which sits in the main X's downwash and sidewash. The other X turns away
+   (1 - f) of the panel's angle of attack, scaled by g, that X's current lift over its linear value
+   (clamped to 0..1). So the downwash follows the lift that makes it (Etkin and Reid, *Dynamics of
+   Flight*, §2.4) and fades as the main X stalls, and **beyond the main X's stall the tail X sees
+   the free stream** (named approximation: the separated wake is not modelled). Only components
+   upstream get counted: with the flow from behind, the main X's wake misses the tail X. f is
+   measured in forward flow and also used in reverse flow, a small error since the main X's f is
+   close to 1.
+6. *Body (`body.ts`).* The fuselage as a cylinder: normal force by Allen and Perkins (NACA Report
+   1048, 1951), the slender-body term (S_b/S)·sin 2α·cos(α/2) at the leading end plus the viscous
+   crossflow term η·c_dc·(A_p/S)·sin²α at mid-length. c_dc = 1.2 (subcritical circular cylinder,
+   Hoerner) and η by l/d from the drag of finite cylinders (Wieselsberger's data as tabulated in
+   White, *Fluid Mechanics*); for the example, l/d = 3.75 gives η = 0.715. Axial force: turbulent
+   flat-plate friction with Raymer's fuselage form factor, on the axial dynamic pressure. With the
+   flow from behind, the cylinder is the same from the other end. **This is a named approximation;
+   the full (CFD) bake supersedes it.** It does not see the nose shape. The interference between
+   body and panels (carry-over lift) is covered only by the carry-through surfaces in AVL.
+
+**What the bake shows for the example** (see the plots): about the reference point, C_m rises with α
+(+0.016 per degree at 15 m/s, C_Lα 0.058 per degree). The neutral point is about 0.27·c̄ ahead of
+the reference point. The body's nose force is the main cause, and the tail X is small and sits in
+the main X's downwash. By the X's symmetry, C_n falls with β the same way. The example's CG
+(x = -0.255 m as compiled from its aircraft file; the neutral point is near x = -0.194 m) is behind
+that neutral point, so in wing-borne flight the example is statically unstable
+in pitch and yaw. That is a property of the example design under this model, not something the
+bake tunes.
+
+**Not in the quick bake:** the flaps (they join as one more table axis with the control surfaces
+issue); the propellers and their wash (see below); cambered or other airfoils (the aircraft file has
+no airfoil field yet, so every panel is the placeholder NACA 0012).
+
+**Sources still to be checked against the originals:** the table of η by l/d and c_dc = 1.2 are
+standard textbook values. Allen and Perkins' report and Jorgensen's restatement (NASA TR R-474) were
+only available as scans and could not be read, so the numbers in `body.ts` have not been checked
+against them.
 
 ### What cannot be fully precalculated
 - **Prop wash.** How much air the props blow over the wings depends on throttle at that instant, and in hover it is most of the airflow. The bake provides the coefficients; the flight loop computes the local airflow from a propeller model and applies them to it.

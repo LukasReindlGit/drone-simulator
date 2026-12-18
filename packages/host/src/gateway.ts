@@ -102,12 +102,16 @@ export function describeAircraft(name: string, skeleton: Skeleton, model: SimMod
         tip_le: w.tipLeadingEdge,
         tip_te: w.tipTrailingEdge,
       })),
-      motors: slots.map((s) => ({
-        id: s.id,
-        pos: s.positionBody,
-        axis: s.thrustAxisBody,
-        spin: s.spin,
-      })),
+      motors: slots.map((s) => {
+        const d = model.rotors.find((r) => r.actuatorId === s.actuatorId)?.propDiameterM;
+        return {
+          id: s.id,
+          pos: s.positionBody,
+          axis: s.thrustAxisBody,
+          spin: s.spin,
+          ...(d === undefined ? {} : { prop_diameter: d }),
+        };
+      }),
       ...(skeleton.fuselage === undefined
         ? {}
         : {

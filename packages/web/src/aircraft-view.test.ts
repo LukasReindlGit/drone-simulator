@@ -61,6 +61,39 @@ describe("AircraftView", () => {
     expect(view.pointsFromCg).toContainEqual([-0.25, 0, 0]);
   });
 
+  test("draws each propeller at the diameter in the aircraft message", () => {
+    const view = new AircraftView();
+    view.setAircraft({
+      ...MESSAGE,
+      motors: [
+        { id: "m1", pos: [-0.5, 0.1, 0.1], axis: [1, 0, 0], spin: 1, prop_diameter: 0.1016 },
+        { id: "m2", pos: [-0.5, -0.1, 0.1], axis: [1, 0, 0], spin: -1, prop_diameter: 0.2 },
+      ],
+    });
+    expect(view.propRadiiM).toEqual([0.0508, 0.1]);
+    // The faint disc of the first motor spans the same radius.
+    const discs = view.group.children.filter(
+      (o): o is Mesh => o instanceof Mesh && o.geometry.type === "CircleGeometry",
+    );
+    expect(discs).toHaveLength(2);
+    const box = new Box3().setFromBufferAttribute(
+      discs[0]?.geometry.getAttribute("position") as never,
+    );
+    // The disc lies flat in x/z before the mesh is turned onto the thrust axis.
+    expect(box.getSize(box.min.clone()).x).toBeCloseTo(0.1016, 6);
+  });
+
+  test("lower wing panels are a different shade from upper ones", () => {
+    const view = new AircraftView();
+    view.setAircraft({
+      ...MESSAGE,
+      wings: [WING, { ...WING, id: "low", tip_le: [-0.44, 0.1, -0.1], tip_te: [-0.5, 0.1, -0.1] }],
+    });
+    // Top is body −z: WING's tip is at z = +0.1 (below), "low" at −0.1 (above).
+    expect(meshesIn(view, "aircraftAccent")).toHaveLength(1);
+    expect(meshesIn(view, "aircraftLower")).toHaveLength(1);
+  });
+
   test("draws each flap in the flap colour, and none without flaps", () => {
     const view = new AircraftView();
     view.setAircraft(MESSAGE);

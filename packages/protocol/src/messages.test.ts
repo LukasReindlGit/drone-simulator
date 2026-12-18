@@ -51,7 +51,9 @@ const AIRCRAFT: Message = {
       tip_te: [-0.2, 0.1, 0.2],
     },
   ],
-  motors: [{ id: "motor_1", pos: [-0.05, 0.05, 0.1], axis: [1, 0, 0], spin: -1 }],
+  motors: [
+    { id: "motor_1", pos: [-0.05, 0.05, 0.1], axis: [1, 0, 0], spin: -1, prop_diameter: 0.1016 },
+  ],
 };
 
 describe("protocol v1", () => {
@@ -133,6 +135,13 @@ describe("protocol v1", () => {
       JSON.stringify({
         ...AIRCRAFT,
         motors: [{ id: "m", pos: [0, 0, 0], axis: [1, 0, 0], spin: 2 }],
+      }),
+    ],
+    [
+      "a zero propeller diameter",
+      JSON.stringify({
+        ...AIRCRAFT,
+        motors: [{ id: "m", pos: [0, 0, 0], axis: [1, 0, 0], spin: 1, prop_diameter: 0 }],
       }),
     ],
     [

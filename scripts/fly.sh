@@ -57,7 +57,7 @@ env_pairs="DRONE_SIM_HOST=0.0.0.0 DRONE_SIM_PORT=8080 DRONE_SIM_PARAMS=/work/doc
 secret_file=''
 if [ -n "$remote" ]; then
   # Checked here as well as by the host, so a missing password fails before the long build.
-  [[ "$origin" =~ ^https?://[A-Za-z0-9.:\[\]-]+$ ]] || die "--remote needs --origin, e.g. https://example.com"
+  [[ "$origin" =~ ^https?://[^/[:space:]]+$ ]] || die "--remote needs --origin, e.g. https://example.com"
   if [ -n "$proxy_header" ]; then
     [[ "$proxy_header" =~ ^[A-Za-z0-9-]+$ ]] || die "--trusted-proxy-header is not a header name: $proxy_header"
     env_pairs="$env_pairs DRONE_SIM_TRUSTED_PROXY_HEADER=$proxy_header"

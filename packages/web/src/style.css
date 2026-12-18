@@ -246,7 +246,7 @@ body[data-touch="true"] {
   width: 100%;
 }
 /* The logout (remote mode only): the panel's rows and the touch buttons set a display of their own. */
-#pilot #logout[hidden],
+#logout[hidden],
 #touch-top #touch-logout[hidden] {
   display: none;
 }
@@ -519,6 +519,29 @@ body[data-touch="true"] #hud-hint {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--panel-solid);
+}
+/* Log out (remote mode), above the advanced switch; on a phone the touch layout has its own. */
+#logout {
+  position: fixed;
+  bottom: 160px;
+  right: 12px;
+  z-index: 5;
+  margin: 0;
+}
+#logout button {
+  font: inherit;
+  font-weight: 800;
+  color: var(--text);
+  background: var(--panel-solid);
+  border: 2px solid var(--text);
+  border-bottom-width: 4px;
+  border-radius: 12px;
+  min-height: 36px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+body[data-touch="true"] #logout {
+  display: none;
 }
 /* Bottom right is the touch toggle's place on a phone: the switch sits below it. */
 body[data-touch="true"] #advanced-toggle {

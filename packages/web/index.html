@@ -50,11 +50,12 @@
         <button type="button" data-mode="1">QLOITER</button>
         <button type="button" data-mode="2">QLAND</button>
       </div>
-      <!-- Shown when the host asks for a login (remote mode, #28). -->
-      <form class="row" id="logout" method="post" action="logout" hidden>
-        <button id="logout-button" type="submit">Log out</button>
-      </form>
     </div>
+    <!-- Shown when the host asks for a login (remote mode, #28). Outside the pilot panel, which the
+         beginner screen hides (#32). -->
+    <form id="logout" method="post" action="logout" hidden>
+      <button id="logout-button" type="submit">Log out</button>
+    </form>
     <div id="throttle" class="panel">
       <div class="gauge"><div id="throttle-fill"></div></div>
       <div><div class="label">Throttle<br />(line = hold height)</div><div id="throttle-text">0%</div></div>

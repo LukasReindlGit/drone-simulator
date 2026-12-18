@@ -212,6 +212,8 @@ describe("x-tail-tailsitter", () => {
     [{ tail_span_m: 0.08 }, "skeleton.params.tail_span_m"],
     [{ wing_position: 0.1 }, "skeleton.params.wing_position"],
     [{ wing_position: 1 }, "skeleton.params.wing_position"],
+    // Root chord ends at 0.85 · 0.5 + 0.06 = 0.485 m, behind the tail's leading edge at 0.44 m.
+    [{ wing_position: 0.85 }, "skeleton.params.wing_position"],
     [{ tail_chord_m: 0.5 }, "skeleton.params.tail_chord_m"],
     [{ tail_x_angle_deg: 0 }, "skeleton.params.tail_x_angle_deg"],
     [{ tail_flap_chord_fraction: 1 }, "skeleton.params.tail_flap_chord_fraction"],

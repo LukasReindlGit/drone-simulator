@@ -56,7 +56,8 @@ parts:
     kind: component
     mass_kg: 0.02
 mounts:
-  # The battery lies along the fuselage, ahead of the main wing's root chord (x -0.165 .. -0.285).
+  # The battery lies along the fuselage (x -0.117 .. -0.223), its rear half at the main wing's
+  # root chord (x -0.165 .. -0.285).
   - { id: bat, part: battery, position_m: [-0.17, 0, 0], rotation_deg: [0, 0, 0] }
   - { id: fc, part: flight_controller, position_m: [-0.26, 0, 0] }
   - { id: m1, part: motor, slot: motor_1 }

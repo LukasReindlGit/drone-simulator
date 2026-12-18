@@ -203,6 +203,10 @@ const xTailParams = z
       issue("wing_position", "the root chord must lie on the body");
     }
     if (p.tail_chord_m >= p.body_length_m) issue("tail_chord_m", "must be shorter than the body");
+    // The main X's root must end before the tail X's arms begin.
+    if (middle + p.wing_root_chord_m / 2 > p.body_length_m - p.tail_chord_m) {
+      issue("wing_position", "the root chord must end ahead of the tail X");
+    }
   });
 
 /**

@@ -162,8 +162,14 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
     expect(gateway.pilotSeq - first).toBeGreaterThan(30);
     expect(gateway.pilotSource.latest(0)).toMatchObject({ buttons: { arm: true, mode: 0 } });
     expect(gateway.pilotSource.latest(0).failsafe).toBeUndefined();
+    // The throttle rises 0.5 per second of held key, counted in rendered frames: a slow machine
+    // (software rendering in CI) needs longer than a fixed second, so wait until it is past 0.5.
+    const rampDeadline = Date.now() + 5000;
+    while (gateway.pilotSource.latest(0).throttle <= 0.5 && Date.now() < rampDeadline) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
     await page.keyboard.up("KeyW");
-    // At 0.5 per second for at least a second: past 0.5. Let go: it stays.
+    // Past 0.5 now. Let go: it stays.
     await new Promise((r) => setTimeout(r, 100));
     const held = gateway.pilotSource.latest(0).throttle;
     expect(held).toBeGreaterThan(0.5);

@@ -2,6 +2,7 @@
 // structure's mass properties from the mass bake) → the flat, numeric SimModel that physics flies.
 // No I/O. Contract: docs/07-architecture.md section 3.
 import { AircraftFileError } from "@drone-sim/aircraft";
+import { smallestStaticMargin } from "./aero-analysis.js";
 import type { AeroTables } from "./aero-tables.js";
 import { flapActuators } from "./flaps.js";
 import { aircraftMass, fileStructureMass, type MassProperties } from "./mass.js";
@@ -12,6 +13,11 @@ import type { LoadedAircraft } from "./templates.js";
 
 /** Standard gravity, m/s² (3rd CGPM, 1901). The default for the thrust-to-weight warning. */
 const STANDARD_GRAVITY_MPS2 = 9.80665;
+/**
+ * Air density of the ISA at sea level, kg/m³ (ISO 2533:1975), the density the quick bake assumes.
+ * The default for the stall speed behind the neutral-point warning.
+ */
+const ISA_SEA_LEVEL_DENSITY_KG_M3 = 1.225;
 
 /**
  * Open-circuit voltage of one LiPo cell over the state of charge: 4.2 V full, the charge end
@@ -39,7 +45,12 @@ const LIPO_CELL_RESISTANCE_OHM = 0.01;
 const CONTACT_MATERIAL = { stiffnessNPerM: 2000, dampingNsPerM: 30, frictionCoefficient: 0.5 };
 
 export interface DesignWarning {
-  code: "thrust-to-weight" | "cg-outside-rotors" | "test-cells" | "test-range";
+  code:
+    | "thrust-to-weight"
+    | "cg-outside-rotors"
+    | "cg-behind-neutral-point"
+    | "test-cells"
+    | "test-range";
   /** Where in the aircraft file the cause is, if one place is. */
   path?: string;
   message: string;
@@ -58,8 +69,10 @@ export interface CompileOptions {
    * host compares input hashes, packages/host/src/aero-bake.ts).
    */
   aero?: AeroTables;
-  /** For the thrust-to-weight warning, m/s². Standard gravity by default. */
+  /** For the thrust-to-weight and neutral-point warnings, m/s². Standard gravity by default. */
   gravityMps2?: number;
+  /** For the neutral-point warning's stall speed, kg/m³. ISA sea level by default. */
+  airDensityKgPerM3?: number;
 }
 
 export interface CompiledAircraft {
@@ -154,7 +167,7 @@ export function compileAircraft(
     }),
     ...(flaps.length > 0 && { flaps }),
   };
-  warnings.push(...designWarnings(model, options.gravityMps2));
+  warnings.push(...designWarnings(model, options.gravityMps2, options.airDensityKgPerM3));
   return { model, warnings };
 }
 
@@ -230,10 +243,16 @@ export function cgInsideRotors(model: SimModel): boolean | undefined {
   });
 }
 
-/** Thrust-to-weight and CG warnings of a compiled model. */
+/**
+ * Thrust-to-weight and CG warnings of a compiled model. With aero tables (`SimModel.aero`) also
+ * the CG against the neutral point in wing-borne flight (`smallestStaticMargin`, #36): behind it
+ * the aircraft is statically unstable on its wings and only flies while the flight controller
+ * holds it, with less control left for anything else.
+ */
 export function designWarnings(
   model: SimModel,
   gravityMps2 = STANDARD_GRAVITY_MPS2,
+  airDensityKgPerM3 = ISA_SEA_LEVEL_DENSITY_KG_M3,
 ): DesignWarning[] {
   const warnings: DesignWarning[] = [];
   const ratio = thrustToWeight(model, gravityMps2);
@@ -248,6 +267,17 @@ export function designWarnings(
       code: "cg-outside-rotors",
       message: "the CG is not inside the rotors' footprint: in hover the motors cannot balance it",
     });
+  }
+  if (model.aero !== undefined) {
+    const weightN = model.massKg * gravityMps2;
+    const sm = smallestStaticMargin(model.aero.tables, model.cgBody[0], weightN, airDensityKgPerM3);
+    if (sm.margin < 0) {
+      const behindCm = (sm.neutralPointX - model.cgBody[0]) * 100;
+      warnings.push({
+        code: "cg-behind-neutral-point",
+        message: `the CG (x ${model.cgBody[0].toFixed(3)} m) is ${behindCm.toFixed(1)} cm behind the neutral point (x ${sm.neutralPointX.toFixed(3)} m at ${sm.airspeedMps} m/s), static margin ${(sm.margin * 100).toFixed(0)} % of the mean chord: statically unstable on its wings, plane flight relies on the flight controller`,
+      });
+    }
   }
   return warnings;
 }

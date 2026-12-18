@@ -50,6 +50,22 @@ export function findExampleAeroBake(name: ExampleName = DEFAULT_EXAMPLE): AeroBa
 }
 
 /**
+ * The default example compiled with its current aero bake: what fly.sh and the SITL tests fly, and
+ * what the checked-in parameter file is written for (the profile derives the fixed-wing parameters
+ * from the tables, #36). Throws if the bake is missing or stale: run
+ * `scripts/aero-bake.sh examples/x-tail-tailsitter` (the SITL scripts do).
+ */
+export function compileBakedExample(): CompiledAircraft {
+  const bake = findExampleAeroBake();
+  if (bake.status !== "current") {
+    throw new Error(
+      `examples/${DEFAULT_EXAMPLE}: no current aero bake (${bake.status}); run scripts/aero-bake.sh examples/${DEFAULT_EXAMPLE}`,
+    );
+  }
+  return compileExampleAircraft(DEFAULT_EXAMPLE, { aero: bake.tables });
+}
+
+/**
  * Height of the CG above flat ground for a tailsitter standing on its gear, nose (body +x) up,
  * springs relaxed, m: the CG's x minus the lowest gear contact's x.
  */

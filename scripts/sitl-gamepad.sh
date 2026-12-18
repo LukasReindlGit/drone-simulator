@@ -7,6 +7,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# The parameter file is written for the example with its aero bake (#36), so the test compiles it
+# with the bake: make it (read back from baked/ when nothing changed; the first run builds docker/aero).
+scripts/aero-bake.sh examples/x-tail-tailsitter
+
 scripts/sitl.sh build
 tag='drone-sim-browser:node22-chromium'
 docker build --quiet --tag "$tag" docker/browser > /dev/null

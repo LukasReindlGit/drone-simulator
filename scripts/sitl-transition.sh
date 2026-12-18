@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 name="drone-sim-sitl-transition-$$"
-params="${DRONE_SIM_TRANSITION_PARAMS:-docker/sitl/params/copter-tailsitter.parm}"
+params="docker/sitl/params/copter-tailsitter.parm"
 
 scripts/aero-bake.sh examples/x-tail-tailsitter
 
@@ -43,5 +43,5 @@ DRONE_SIM_NODE_NETWORK="container:$name" DRONE_SIM_NODE_ENV="SITL_TRANSITION=1" 
     set -e
     pnpm install --frozen-lockfile
     pnpm typecheck
-    pnpm exec vitest run packages/host/src/transition-sitl.test.ts
+    pnpm exec vitest run packages/host/src/hover-params.test.ts packages/host/src/transition-sitl.test.ts
   '

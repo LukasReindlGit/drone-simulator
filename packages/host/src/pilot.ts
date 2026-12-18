@@ -198,6 +198,7 @@ export type TransitionPhase =
   | "hover"
   | "forward"
   | "cruise"
+  | "level"
   | "back"
   | "rehover"
   | "land"
@@ -232,10 +233,12 @@ export interface TransitionScriptOptions {
   /** Hover this long before the transition and again after the transition back, s. */
   hoverS: number;
   /**
-   * Fly as a plane this long once the transition to forward flight is done (the nose within
-   * `PLANE_TILT_DEG` of level), s.
+   * Once the transition to forward flight is done (the nose `PLANE_TILT_DEG` or more from
+   * straight up), let the plane settle at its cruise airspeed this long (phase `cruise`), s.
    */
   cruiseS: number;
+  /** Then fly straight and level with centred sticks this long (phase `level`), s. */
+  levelS: number;
   /** Give up the transition to forward flight after this long, s: then the script goes back. */
   forwardTimeoutS?: number;
 }
@@ -301,7 +304,10 @@ export class TransitionScript implements PilotSource {
         }
         break;
       case "cruise":
-        if (since >= this.o.cruiseS) this.enter("back", t);
+        if (since >= this.o.cruiseS) this.enter("level", t);
+        break;
+      case "level":
+        if (since >= this.o.levelS) this.enter("back", t);
         break;
       case "back":
         if (tilt <= HOVER_TILT_DEG) this.enter("rehover", t);
@@ -333,7 +339,7 @@ export class TransitionScript implements PilotSource {
     const armed = p !== "wait" && p !== "disarmed";
     const { modes } = this.o;
     const mode =
-      p === "forward" || p === "cruise"
+      p === "forward" || p === "cruise" || p === "level"
         ? modes.plane
         : p === "land" || p === "landed" || p === "disarmed"
           ? modes.land

@@ -23,11 +23,7 @@ import {
 } from "@drone-sim/firmware-ardupilot";
 import type { TruthState } from "@drone-sim/physics";
 import { describe, expect, test } from "vitest";
-import {
-  compileExampleAircraft,
-  tailsitterRestHeightM,
-  tailsitterSpawn,
-} from "./example-aircraft.js";
+import { compileBakedExample, tailsitterRestHeightM, tailsitterSpawn } from "./example-aircraft.js";
 import { HoverScript } from "./pilot.js";
 import { fileLogSink, type LogRecord } from "./recorder.js";
 import { type FirmwareLauncher, Session, type SessionState } from "./session.js";
@@ -77,7 +73,8 @@ describe.skipIf(process.env.SITL_SESSION !== "1")("session on ArduPlane SITL", (
   test("SITL killed mid-flight: failed(sitl_exited), physics frozen, log complete", async () => {
     const marker = process.env.SITL_KILL_MARKER;
     if (marker === undefined) throw new Error("SITL_KILL_MARKER is not set");
-    const { model } = compileExampleAircraft();
+    // With its aero bake (scripts/sitl-session.sh bakes first): the parameter file is written for it.
+    const { model } = compileBakedExample();
     const rest = tailsitterRestHeightM(model);
     const heightOf = (t: TruthState) => -t.positionNed[2] - rest;
     let truth: TruthState | undefined;

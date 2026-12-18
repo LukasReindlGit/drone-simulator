@@ -118,9 +118,10 @@ describe("washedAreas", () => {
 
   test("the example: each tail motor washes the outer end of its own tail arm, not the main X", () => {
     const loaded = loadAircraft(EXAMPLE);
-    const tables = {} as never; // only the geometry is compiled here
-    const model = compileAircraft(loaded, { aero: tables }).model;
-    const washed = model.aero?.washed ?? [];
+    // Only the geometry: the compiled rotors and the skeleton's wings, as compileAircraft does with
+    // tables (the tables themselves play no part in it).
+    const model = compileAircraft(loaded).model;
+    const washed = washedAreas(loaded.skeleton.wings, model.rotors);
     expect(washed.map((w) => w.rotor)).toEqual([0, 1, 2, 3]);
     for (const w of washed) {
       const r = model.rotors[w.rotor];
@@ -140,7 +141,7 @@ describe("washedAreas", () => {
       expect(w.distanceM).toBeCloseTo(0.03, 2);
     }
     // All eight panels: four main (span 0.19 each, chords 0.12 and 0.07) and four tail (0.07 · 0.06).
-    expect(model.aero?.panelAreaM2).toBeCloseTo(4 * 0.19 * 0.095 + 4 * 0.07 * 0.06, 6);
+    expect(wingAreaM2(loaded.skeleton.wings)).toBeCloseTo(4 * 0.19 * 0.095 + 4 * 0.07 * 0.06, 6);
   });
 });
 

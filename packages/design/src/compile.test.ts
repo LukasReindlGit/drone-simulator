@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { cgInsideRotors, compileAircraft, compileSimModel, thrustToWeight } from "./compile.js";
 import type { Mat3, Rotor, SimModel, Vec3 } from "./sim-model.js";
 import { loadAircraft } from "./templates.js";
+import { linearLift, tablesOf } from "./test-tables.js";
 
 const params = {
   span_m: 0.52,
@@ -291,6 +292,32 @@ describe("design warnings", () => {
     expect(warnings).toEqual([
       expect.objectContaining({ code: "test-range", path: "parts.prop.test.points" }),
     ]);
+  });
+
+  describe("CG against the neutral point (with aero tables)", () => {
+    // C_L = 0.08·α, C_m about the reference point 0.004·α, c̄ = 0.1 m: the neutral point is
+    // 0.1 · 0.004 / 0.08 = 0.005 m ahead of the reference point. The CG is at x = -0.05625.
+    const withNeutralPointAt = (x: number) =>
+      compile(
+        {},
+        { aero: tablesOf(linearLift(), (a) => 0.004 * a, { pointBody: [x - 0.005, 0, 0] }) },
+      );
+
+    test("the CG 1 cm behind the neutral point: statically unstable, a warning", () => {
+      const { warnings } = withNeutralPointAt(-0.04625);
+      expect(warnings.map((w) => w.code)).toEqual(["cg-behind-neutral-point"]);
+      // (-0.05625 + 0.04625) / 0.1 = -10 % of the mean chord
+      expect(warnings[0]?.message).toContain("1.0 cm behind the neutral point (x -0.046 m");
+      expect(warnings[0]?.message).toContain("static margin -10 %");
+    });
+
+    test("the CG 1 cm ahead of the neutral point: no warning", () => {
+      expect(withNeutralPointAt(-0.06625).warnings).toEqual([]);
+    });
+
+    test("without tables there is no neutral point to compare with", () => {
+      expect(compile().warnings).toEqual([]);
+    });
   });
 });
 

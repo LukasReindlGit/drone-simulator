@@ -26,6 +26,7 @@ import {
 import { describe, expect, test } from "vitest";
 import { crashReason } from "./crash.js";
 import {
+  compileBakedExample,
   compileExampleAircraft,
   findExampleAeroBake,
   tailsitterRestHeightM,
@@ -72,11 +73,25 @@ function alphaDeg(t: TruthState): number {
 }
 
 const BAKE = findExampleAeroBake();
-const MODEL = compileExampleAircraft(
-  undefined,
-  BAKE.status === "none" ? {} : { aero: BAKE.tables },
-).model;
+const MODEL = (BAKE.status === "current" ? compileBakedExample() : compileExampleAircraft()).model;
 const REST_HEIGHT_M = tailsitterRestHeightM(MODEL);
+/** The parameter set SITL flies with (the profile's, checked against the file by hover-params.test.ts). */
+const PARAMS = COPTER_TAILSITTER.params(MODEL);
+/** The phases in the order the script flies them (`TransitionScript`). */
+const PHASE_ORDER: readonly TransitionPhase[] = [
+  "wait",
+  "arm",
+  "climb",
+  "hover",
+  "forward",
+  "cruise",
+  "level",
+  "back",
+  "rehover",
+  "land",
+  "landed",
+  "disarmed",
+];
 const heightOf = (t: TruthState) => -t.positionNed[2] - REST_HEIGHT_M;
 
 interface Range {
@@ -100,7 +115,37 @@ const modeIndex = (mode: (typeof MODE_SWITCH)[number]["mode"]) =>
 /** Height of the hover before and after the plane flight, m: room below for the transitions. */
 const TARGET_HEIGHT_M = 40;
 const HOVER_S = 5;
-const CRUISE_S = 25;
+/** After the tip-over: settle at the cruise airspeed, then the straight and level part (#36: ≥ 20 s). */
+const CRUISE_S = 5;
+const LEVEL_S = 20;
+
+/**
+ * The bands the test asserts. They say what "hover", "level flight" and "a safe transition" mean
+ * here; they are pass criteria of the test, not parameters of the aircraft or the firmware.
+ */
+const PASS = {
+  /** From the tip-over to the end of the hover after it, never below half the hover height, m. */
+  safeHeightM: TARGET_HEIGHT_M / 2,
+  /** Hover: the height within this of the target, m, the nose this close to straight up, deg. */
+  hoverHeightM: 2,
+  hoverTiltDeg: 5,
+  /** Hover and landing: slower than this through the air, m/s. */
+  hoverAirspeedMps: 3,
+  /** Each transition done within this, s (the firmware times out at 1.5× its own estimate). */
+  transitionS: 10,
+  /** Level flight: the height within this band (max - min), m. */
+  levelHeightBandM: 4,
+  /** Level flight: pitch and angle of attack inside these, deg (stall is near 20° α). */
+  levelPitchDeg: [-5, 15],
+  levelAlphaDeg: [0, 15],
+  /** Level flight: wings level within this, deg, and the heading held within this, deg. */
+  levelBankDeg: 5,
+  levelHeadingDeg: 5,
+  /** Tip-over and settling: wings level within this, deg. */
+  transitionBankDeg: 10,
+  /** The hover after the transition back: the nose this close to straight up, deg. */
+  rehoverTiltDeg: 25,
+} as const;
 
 interface PhaseStats {
   height?: Range;
@@ -110,7 +155,13 @@ interface PhaseStats {
   airspeed?: Range;
   alpha?: Range;
   heading?: Range;
+  /** The heading at the phase's first sample, and how far it went from it, deg. */
+  heading0?: number;
+  headingChange?: number;
 }
+
+/** a - b wrapped to -180..180 degrees. */
+const angleDiff = (a: number, b: number) => ((((a - b) % 360) + 540) % 360) - 180;
 
 describe.skipIf(process.env.SITL_TRANSITION !== "1")("transition on ArduPlane SITL", () => {
   test("example double-X tailsitter: hover, tip over into plane flight, fly level, tip back, land", async () => {
@@ -136,6 +187,8 @@ describe.skipIf(process.env.SITL_TRANSITION !== "1")("transition on ArduPlane SI
       targetHeightM: TARGET_HEIGHT_M,
       hoverS: HOVER_S,
       cruiseS: CRUISE_S,
+      levelS: LEVEL_S,
+      forwardTimeoutS: PASS.transitionS,
     });
 
     const perPhase: Partial<Record<TransitionPhase, PhaseStats>> = {};
@@ -214,6 +267,11 @@ describe.skipIf(process.env.SITL_TRANSITION !== "1")("transition on ArduPlane SI
             s.airspeed = widen(s.airspeed, airspeedOf(t));
             s.alpha = widen(s.alpha, alphaDeg(t));
             s.heading = widen(s.heading, noseHeadingDeg(t));
+            s.heading0 ??= noseHeadingDeg(t);
+            s.headingChange = Math.max(
+              s.headingChange ?? 0,
+              Math.abs(angleDiff(noseHeadingDeg(t), s.heading0)),
+            );
             perPhase[pilot.phase] = s;
             maxMotor = Math.max(maxMotor, ...lastMotors);
             if (pilot.phase !== "landed" && pilot.phase !== "disarmed") {
@@ -228,6 +286,15 @@ describe.skipIf(process.env.SITL_TRANSITION !== "1")("transition on ArduPlane SI
       });
 
       const wallS = (performance.now() - wallStart) / 1000;
+      /** How long a phase lasted, s: to the start of the next one (NaN if it did not end). */
+      const phaseSeconds = (p: TransitionPhase): number => {
+        const i = PHASE_ORDER.indexOf(p);
+        const start = pilot.phaseStartS[p];
+        const end = pilot.phaseStartS[PHASE_ORDER[i + 1] ?? p];
+        return start === undefined || end === undefined ? Number.NaN : end - start;
+      };
+      const phaseDuration = (p: TransitionPhase) =>
+        `${pilot.phaseStartS[p]?.toFixed(1)} s, ${phaseSeconds(p).toFixed(1)} s long`;
       const summary = [
         `aero: ${BAKE.status} ${BAKE.status === "none" ? "" : `${BAKE.tables.level} bake ${BAKE.tables.solver}`}`,
         `sim ${result.truth.timeS.toFixed(1)} s in ${wallS.toFixed(1)} s wall, ${result.frames} frames, ${result.resets} resets, stopped by ${result.stoppedBy}`,
@@ -235,8 +302,9 @@ describe.skipIf(process.env.SITL_TRANSITION !== "1")("transition on ArduPlane SI
         `phases: ${phaseLog.join(" | ")}`,
         ...Object.entries(perPhase).map(
           ([p, s]) =>
-            `${p}: height ${fmt(s.height)} m, airspeed ${fmt(s.airspeed)} m/s, pitch ${fmt(s.pitch)} deg, bank ${fmt(s.bank)} deg, alpha ${fmt(s.alpha)} deg, heading ${fmt(s.heading, 0)} deg`,
+            `${p} (${phaseDuration(p as TransitionPhase)}): height ${fmt(s.height)} m, airspeed ${fmt(s.airspeed)} m/s, pitch ${fmt(s.pitch)} deg, bank ${fmt(s.bank)} deg, alpha ${fmt(s.alpha)} deg, heading ${fmt(s.heading, 0)} deg (held within ${s.headingChange?.toFixed(1)} deg)`,
         ),
+        `parameters: ${["AIRSPEED_MIN", "AIRSPEED_CRUISE", "AIRSPEED_MAX", "TRIM_THROTTLE"].map((n) => `${n} ${PARAMS.get(n)}`).join(", ")}`,
         `motor command ${minMotor.toFixed(3)} .. ${maxMotor.toFixed(3)}, max flap deflection ${maxFlapDeg.toFixed(1)} deg`,
         `final mode ${mav.status.mode}, armed ${mav.status.armed}, crash ${crash ?? "none"}`,
         `status texts: ${texts.join(" / ")}`,
@@ -244,9 +312,60 @@ describe.skipIf(process.env.SITL_TRANSITION !== "1")("transition on ArduPlane SI
       console.info(`transition-sitl:\n  ${summary.join("\n  ")}`);
       console.info(`transition-sitl flight log (every 0.5 s):\n${flightLog.join("\n")}`);
 
+      // The whole flight: no crash, every phase flown, disarmed on the ground at the end.
       expect(crash).toBeUndefined();
       expect(pilot.forwardTimedOut).toBe(false);
       expect(pilot.phase).toBe("disarmed");
+      expect(disarmedAfterFlightAtS, "the firmware disarmed after the landing").toBeDefined();
+      const stats = (p: TransitionPhase) => {
+        const s = perPhase[p];
+        if (s === undefined) throw new Error(`phase ${p} was not flown`);
+        return s as Required<PhaseStats>;
+      };
+
+      // Climb and hover: upright, slow, then holding the target height.
+      expect(stats("climb").tilt.max).toBeLessThanOrEqual(PASS.hoverTiltDeg);
+      expect(stats("climb").airspeed.max).toBeLessThanOrEqual(PASS.hoverAirspeedMps);
+      const hover = stats("hover");
+      expect(hover.height.min).toBeGreaterThanOrEqual(TARGET_HEIGHT_M - PASS.hoverHeightM);
+      expect(hover.height.max).toBeLessThanOrEqual(TARGET_HEIGHT_M + PASS.hoverHeightM);
+      expect(hover.tilt.max).toBeLessThanOrEqual(PASS.hoverTiltDeg);
+      expect(hover.airspeed.max).toBeLessThanOrEqual(PASS.hoverAirspeedMps);
+
+      // Tip-over and settling at the cruise airspeed: quick, wings level, at a safe height.
+      expect(phaseSeconds("forward")).toBeLessThanOrEqual(PASS.transitionS);
+      for (const p of ["forward", "cruise"] as const) {
+        expect(stats(p).height.min, p).toBeGreaterThanOrEqual(PASS.safeHeightM);
+        expect(Math.abs(stats(p).bank.min), p).toBeLessThanOrEqual(PASS.transitionBankDeg);
+        expect(Math.abs(stats(p).bank.max), p).toBeLessThanOrEqual(PASS.transitionBankDeg);
+      }
+
+      // Straight and level for LEVEL_S: height, airspeed between the firmware's limits, attitude.
+      const level = stats("level");
+      expect(phaseSeconds("level")).toBeGreaterThanOrEqual(LEVEL_S);
+      expect(level.height.min).toBeGreaterThanOrEqual(PASS.safeHeightM);
+      expect(level.height.max - level.height.min).toBeLessThanOrEqual(PASS.levelHeightBandM);
+      expect(level.airspeed.min).toBeGreaterThanOrEqual(PARAMS.get("AIRSPEED_MIN") ?? Number.NaN);
+      expect(level.airspeed.max).toBeLessThanOrEqual(PARAMS.get("AIRSPEED_MAX") ?? Number.NaN);
+      expect(level.pitch.min).toBeGreaterThanOrEqual(PASS.levelPitchDeg[0]);
+      expect(level.pitch.max).toBeLessThanOrEqual(PASS.levelPitchDeg[1]);
+      expect(level.alpha.min).toBeGreaterThanOrEqual(PASS.levelAlphaDeg[0]);
+      expect(level.alpha.max).toBeLessThanOrEqual(PASS.levelAlphaDeg[1]);
+      expect(Math.abs(level.bank.min)).toBeLessThanOrEqual(PASS.levelBankDeg);
+      expect(Math.abs(level.bank.max)).toBeLessThanOrEqual(PASS.levelBankDeg);
+      expect(level.headingChange).toBeLessThanOrEqual(PASS.levelHeadingDeg);
+
+      // Tip back up and hover again: quick, at a safe height, upright, slowing to a hover.
+      expect(phaseSeconds("back")).toBeLessThanOrEqual(PASS.transitionS);
+      expect(stats("back").height.min).toBeGreaterThanOrEqual(PASS.safeHeightM);
+      const rehover = stats("rehover");
+      expect(rehover.height.min).toBeGreaterThanOrEqual(PASS.safeHeightM);
+      expect(rehover.tilt.max).toBeLessThanOrEqual(PASS.rehoverTiltDeg);
+      expect(rehover.airspeed.min).toBeLessThanOrEqual(PASS.hoverAirspeedMps);
+
+      // Landing: upright and slow all the way down.
+      expect(stats("land").tilt.max).toBeLessThanOrEqual(PASS.rehoverTiltDeg);
+      expect(stats("land").airspeed.max).toBeLessThanOrEqual(PASS.hoverAirspeedMps);
     } finally {
       mav.close();
       await link.close();

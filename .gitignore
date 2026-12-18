@@ -6,3 +6,4 @@ dist/
 *.tsbuildinfo
 coverage/
 .cache/
+packages/web/site/

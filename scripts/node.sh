@@ -6,9 +6,11 @@
 #   DRONE_SIM_NODE_NETWORK  passed to docker run --network, e.g. container:drone-sim-sitl to share
 #                           the SITL container's network namespace (scripts/sitl-smoke.sh)
 #   DRONE_SIM_NODE_ENV      space-separated NAME=value pairs passed to docker run --env
+#   DRONE_SIM_NODE_IMAGE    another image with Node 22 in place of the pinned one
+#                           (scripts/web-e2e.sh: the same Node plus Chromium)
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-image='node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb'
+image="${DRONE_SIM_NODE_IMAGE:-node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb}"
 
 extra=()
 if [ -n "${DRONE_SIM_NODE_NETWORK:-}" ]; then

@@ -11,6 +11,7 @@ export {
 } from "./crash.js";
 export {
   compileExampleAircraft,
+  loadExampleAircraft,
   tailsitterRestHeightM,
   tailsitterSpawn,
 } from "./example-aircraft.js";
@@ -20,6 +21,16 @@ export {
   type FreeRunResult,
   runFreeRun,
 } from "./free-run.js";
+export {
+  type AircraftInfo,
+  describeAircraft,
+  type FirmwareStatus,
+  Gateway,
+  type GatewayOptions,
+  STATE_INTERVAL_S,
+  sessionMessage,
+  stateMessage,
+} from "./gateway.js";
 export {
   type Clock,
   MAX_LAG_MS,

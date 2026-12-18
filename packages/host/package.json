@@ -11,9 +11,12 @@
     "@drone-sim/firmware-ardupilot": "workspace:*",
     "@drone-sim/physics": "workspace:*",
     "@drone-sim/protocol": "workspace:*",
-    "@drone-sim/sensors": "workspace:*"
+    "@drone-sim/sensors": "workspace:*",
+    "ws": "^8.23.3"
   },
   "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "playwright-core": "^1.66.1",
     "yaml": "2.8.1"
   }
 }

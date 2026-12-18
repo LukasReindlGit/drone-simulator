@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Drone simulator</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #15202b; color: #e6edf3; font: 14px/1.4 system-ui, sans-serif; }
+      #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      #hud { position: fixed; top: 12px; left: 12px; padding: 8px 12px; background: rgba(10, 16, 22, 0.75); border-radius: 6px; font-variant-numeric: tabular-nums; }
+      #hud dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 2px 12px; }
+      #hud dt { color: #8b9bab; }
+      #hud dd { margin: 0; text-align: right; }
+      body[data-session="flying"] #hud-session { color: #6fcf97; }
+      body[data-session="crashed"] #hud-session, body[data-session="failed"] #hud-session { color: #eb5757; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud">
+      <dl>
+        <dt>Host</dt><dd id="hud-connection"></dd>
+        <dt>Session</dt><dd id="hud-session"></dd>
+        <dt>Armed</dt><dd id="hud-armed"></dd>
+        <dt>Mode</dt><dd id="hud-mode"></dd>
+        <dt>Sim time</dt><dd id="hud-time"></dd>
+        <dt>Real-time factor</dt><dd id="hud-rtf"></dd>
+      </dl>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

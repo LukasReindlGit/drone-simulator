@@ -26,12 +26,14 @@ export const carryThroughName = (panelId: string) => `${panelId}_carry`;
 
 /**
  * Where a panel's leading edge and chord would be on the body axis, continuing its straight leading
- * edge and linear chord inwards from the root; undefined if the root is already on the axis.
+ * edge and linear chord inwards from the root, with the radius going linearly to 0 (exact for the
+ * templates' panels, which point straight away from the axis). Undefined if the root is already on
+ * the axis, or if the tip is not further out than the root (nothing to continue inwards).
  */
 export function carryThroughRoot(p: AeroPanel): { leadingEdge: Vec3; chordM: number } | undefined {
   const r0 = Math.hypot(p.rootLeadingEdge[1], p.rootLeadingEdge[2]);
   const r1 = Math.hypot(p.tipLeadingEdge[1], p.tipLeadingEdge[2]);
-  if (r0 < 1e-9) return undefined;
+  if (r0 < 1e-9 || r1 - r0 < 1e-9) return undefined;
   const t = -r0 / (r1 - r0);
   const at = (a: number, b: number) => a + (b - a) * t;
   return {

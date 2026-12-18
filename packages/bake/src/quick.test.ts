@@ -98,6 +98,16 @@ describe("QuickSolver with stand-in programs", async () => {
     );
   });
 
+  test("a cambered airfoil is refused (left and right panels' normals point opposite ways)", async () => {
+    const cambered = {
+      ...example,
+      panels: example.panels.map((p) => ({ ...p, airfoil: "NACA 2412" })),
+    };
+    await expect(new QuickSolver({ polar, surfaces }).solve(cambered, grid, "h")).rejects.toThrow(
+      /only symmetric airfoils/,
+    );
+  });
+
   test("tables: shape, header, finite", () => {
     expect(() => checkTables(t)).not.toThrow();
     expect(t.solver).toBe(solver.id);

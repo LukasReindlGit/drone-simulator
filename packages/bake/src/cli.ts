@@ -11,9 +11,9 @@ import { coefficientPlot } from "./plot.js";
 import { QUICK_GRID, QuickSolver } from "./quick.js";
 
 async function main(args: string[]): Promise<void> {
-  const dir = args[0];
   const plotsAt = args.indexOf("--plots");
   const plots = plotsAt >= 0 ? args[plotsAt + 1] : undefined;
+  const dir = args.find((a, i) => !a.startsWith("--") && (plotsAt < 0 || i !== plotsAt + 1));
   if (dir === undefined || (plotsAt >= 0 && plots === undefined)) {
     throw new Error("usage: cli.js <aircraft dir> [--plots <dir>]");
   }

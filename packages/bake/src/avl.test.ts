@@ -42,6 +42,13 @@ describe("avl geometry", () => {
     expect(c?.leadingEdge[2]).toBe(0);
     expect(c?.chordM).toBeCloseTo(0.135, 12);
     expect(carryThroughRoot({ ...panel, rootLeadingEdge: [0, 0, 0] })).toBeUndefined();
+    // Tip no further out than the root: no carry-through (no division by zero).
+    expect(
+      carryThroughRoot({
+        ...panel,
+        tipLeadingEdge: [-0.2, 0.06 * Math.SQRT1_2, 0.06 * Math.SQRT1_2],
+      }),
+    ).toBeUndefined();
   });
 
   test("file: reference values, panel and carry-through in AVL axes (x aft, z up)", () => {

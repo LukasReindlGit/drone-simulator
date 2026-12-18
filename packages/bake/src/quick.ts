@@ -23,7 +23,7 @@ import {
   windForces,
 } from "./strips.js";
 import { type AeroGrid, type AeroSolver, type AeroTables, COEFFICIENTS } from "./tables.js";
-import { runXfoil } from "./xfoil.js";
+import { isSymmetricAirfoil, runXfoil } from "./xfoil.js";
 
 const DEG = Math.PI / 180;
 
@@ -74,7 +74,7 @@ export interface QuickBakeReport {
 /** The quick bake: XFOIL 6.99 and AVL 3.52 in docker/aero, plus the strip build-up. */
 export class QuickSolver implements AeroSolver {
   /** Bump the suffix when the method changes, so every cached quick bake is redone. */
-  readonly id = "quick:xfoil6.99+avl3.52:strips-1";
+  readonly id = "quick:xfoil6.99+avl3.52:strips-2";
   readonly level = "quick";
   report: QuickBakeReport = { slopeRatio: {}, interference: {}, panels: [] };
   private readonly programs: QuickSolverPrograms;
@@ -89,6 +89,14 @@ export class QuickSolver implements AeroSolver {
   async solve(geometry: AeroGeometry, grid: AeroGrid, inputHash: string): Promise<AeroTables> {
     const ref = geometry.reference;
     const report: QuickBakeReport = { slopeRatio: {}, interference: {}, panels: [] };
+    // The strip model takes each panel's lift towards its normal n = s × x, which points up on one
+    // side and down on the other: right for a symmetric section only. A cambered one would need its
+    // suction side tracked per panel (and in AVL's camber line), which is not built yet.
+    for (const p of geometry.panels) {
+      if (!isSymmetricAirfoil(p.airfoil)) {
+        throw new Error(`quick bake: ${p.id} has ${p.airfoil}; only symmetric airfoils so far`);
+      }
+    }
 
     // 1. From AVL: each component alone (slope ratio k) and the whole aircraft (interference f).
     const forcesOf = (runs: Map<string, AvlSurfaceForce>[], id: string) =>

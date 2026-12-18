@@ -166,6 +166,9 @@ describe("lifting line", () => {
 
   test("linear section: c_l = k·2π·α", () => {
     expect(linearSection(0.5).section(0.1).cl).toBeCloseTo(0.1 * Math.PI, 12);
+    // Beyond 90°, mirrored: at 170° it is -c_l(10°) = -0.5 · 2π · 10° = -0.548311.
+    expect(linearSection(0.5).section(170 * DEG).cl).toBeCloseTo(-0.548311, 6);
+    expect(linearSection(0.5).section(-170 * DEG).cl).toBeCloseTo(0.548311, 6);
   });
 
   test("aspect ratio of a panel as half a wing: 2·b²/S", () => {

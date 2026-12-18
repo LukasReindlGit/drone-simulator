@@ -140,9 +140,19 @@ export const THIN_AIRFOIL: PanelSection = {
   stallNegRad: Math.PI / 2,
 };
 
-/** The linear 3D section of a panel with slope ratio k: c_l = k·2π·α, no drag. */
+/**
+ * The linear 3D section of a panel with slope ratio k: c_l = k·2π·α, no drag; beyond ±90° the same
+ * trailing-edge-first mirror as poststall.ts, c_l(π - α) = -c_l(α).
+ */
 export function linearSection(k: number): PanelSection {
-  return { ...THIN_AIRFOIL, section: (a) => ({ cl: k * 2 * Math.PI * a, cd: 0 }) };
+  return {
+    ...THIN_AIRFOIL,
+    // -c_l(π - α) = -k·2π·(π - α) = k·2π·(α - π); likewise k·2π·(α + π) below -90°.
+    section: (a) => {
+      const shifted = a > Math.PI / 2 ? a - Math.PI : a < -Math.PI / 2 ? a + Math.PI : a;
+      return { cl: k * 2 * Math.PI * shifted, cd: 0 };
+    },
+  };
 }
 
 /**

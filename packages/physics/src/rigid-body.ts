@@ -1,6 +1,7 @@
 // The rigid body: a 6-DoF body under the force sources, integrated with classical RK4.
 // Deterministic: no I/O, no wall clock, no randomness. The same calls give bit-identical states.
-import type { ActuatorId, Mat3, SimModel, Vec3 } from "@drone-sim/design";
+import type { ActuatorId, AeroModel, Mat3, SimModel, Vec3 } from "@drone-sim/design";
+import { aeroSource } from "./aero.js";
 import { type BatteryState, batteryState, checkBattery, drain } from "./battery.js";
 import { checkCurve, interpolate } from "./curve.js";
 import {
@@ -100,6 +101,7 @@ export class RigidBodyPhysics implements Physics {
       gravity(model.massKg),
       ...model.rotors.map((r, i) => rotorSource(r, i, model.cgBody)),
       ...model.contacts.map((c, i) => contactSource(c, i, model.cgBody)),
+      ...(model.aero === undefined ? [] : [aeroSource(model.aero, model.rotors, model.cgBody)]),
     ];
   }
 
@@ -288,6 +290,88 @@ export function checkSimModel(m: SimModel): void {
     }
   });
   checkBattery(m.battery, "battery");
+  if (m.aero !== undefined) checkAero(m.aero, m.rotors.length, (i) => m.rotors[i]?.propDiameterM);
+}
+
+/** Strictly ascending finite numbers, at least one. */
+function checkAxis(axis: readonly number[], path: string): void {
+  if (axis.length === 0) throw new RangeError(`${path}: empty`);
+  axis.forEach((x, i) => {
+    if (!Number.isFinite(x)) throw new RangeError(`${path}[${i}]: not finite`);
+    const prev = axis[i - 1];
+    if (prev !== undefined && !(x > prev)) {
+      throw new RangeError(`${path}[${i}]: must be strictly ascending`);
+    }
+  });
+}
+
+/**
+ * The aero model: tables whose shape matches their grid, with every direction of the flow covered
+ * (α from -180 to 180°, β from -90 to 90°) and positive airspeeds; positive reference values; and
+ * washed areas that belong to rotors with a propeller.
+ */
+function checkAero(
+  a: AeroModel,
+  rotorCount: number,
+  propDiameter: (rotor: number) => number | undefined,
+): void {
+  const t = a.tables;
+  const g = t.grid;
+  checkAxis(g.alphaDeg, "aero.tables.grid.alphaDeg");
+  checkAxis(g.betaDeg, "aero.tables.grid.betaDeg");
+  checkAxis(g.airspeedMps, "aero.tables.grid.airspeedMps");
+  if (g.alphaDeg[0] !== -180 || g.alphaDeg[g.alphaDeg.length - 1] !== 180) {
+    throw new RangeError("aero.tables.grid.alphaDeg: must run from -180 to 180");
+  }
+  if (g.betaDeg[0] !== -90 || g.betaDeg[g.betaDeg.length - 1] !== 90) {
+    throw new RangeError("aero.tables.grid.betaDeg: must run from -90 to 90");
+  }
+  if (!((g.airspeedMps[0] ?? 0) > 0)) {
+    throw new RangeError("aero.tables.grid.airspeedMps: must be positive");
+  }
+  for (const name of ["CL", "CD", "CY", "Cl", "Cm", "Cn"] as const) {
+    const path = `aero.tables.coefficients.${name}`;
+    const table = t.coefficients[name];
+    if (table?.length !== g.airspeedMps.length) throw new RangeError(`${path}: shape`);
+    for (const plane of table) {
+      if (plane.length !== g.betaDeg.length) throw new RangeError(`${path}: shape`);
+      for (const row of plane) {
+        if (row.length !== g.alphaDeg.length) throw new RangeError(`${path}: shape`);
+        if (!isFiniteVec(row)) throw new RangeError(`${path}: not finite`);
+      }
+    }
+  }
+  const r = t.reference;
+  if (!isFiniteVec(r.pointBody))
+    throw new RangeError("aero.tables.reference.pointBody: not finite");
+  for (const key of ["areaM2", "chordM", "spanM"] as const) {
+    if (!(r[key] > 0 && Number.isFinite(r[key]))) {
+      throw new RangeError(`aero.tables.reference.${key}: must be positive and finite`);
+    }
+  }
+  if (!(a.panelAreaM2 > 0 && Number.isFinite(a.panelAreaM2))) {
+    throw new RangeError("aero.panelAreaM2: must be positive and finite");
+  }
+  a.washed.forEach((w, i) => {
+    const path = `aero.washed[${i}]`;
+    if (!(Number.isInteger(w.rotor) && w.rotor >= 0 && w.rotor < rotorCount)) {
+      throw new RangeError(`${path}.rotor: no such rotor`);
+    }
+    const d = propDiameter(w.rotor);
+    if (!(d !== undefined && d > 0 && Number.isFinite(d))) {
+      throw new RangeError(`${path}.rotor: the rotor has no propeller diameter`);
+    }
+    if (!(w.areaM2 > 0 && w.areaM2 <= a.panelAreaM2)) {
+      throw new RangeError(`${path}.areaM2: must be positive and at most the panel area`);
+    }
+    if (!isFiniteVec(w.centroidBody)) throw new RangeError(`${path}.centroidBody: not finite`);
+    if (!(w.distanceM >= 0 && Number.isFinite(w.distanceM))) {
+      throw new RangeError(`${path}.distanceM: must not be negative`);
+    }
+    if (!(w.velocityRatio >= 1 && w.velocityRatio <= 2)) {
+      throw new RangeError(`${path}.velocityRatio: must be within 1..2`);
+    }
+  });
 }
 
 /** Symmetric and positive definite (Sylvester's criterion: all leading principal minors > 0). */

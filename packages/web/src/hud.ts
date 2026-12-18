@@ -1,7 +1,7 @@
 // The flight HUD's text (#10, #22): altitude, speed, armed state, flight mode, session state, the
-// real-time factor and a one-line hint at what to do next. Pure, so it can be tested; `main.ts`
-// puts the strings into the page.
-import type { SessionMessage, SessionStateName, StateMessage } from "@drone-sim/protocol";
+// real-time factor, the aero bake in use (#15) and a one-line hint at what to do next. Pure, so it
+// can be tested; `main.ts` puts the strings into the page.
+import type { AeroInfo, SessionMessage, SessionStateName, StateMessage } from "@drone-sim/protocol";
 import { climbRate, groundSpeed } from "./flight-data.js";
 
 export interface HudText {
@@ -14,8 +14,17 @@ export interface HudText {
   altitude: string;
   speed: string;
   climb: string;
+  /** Which aero bake the flight uses (#15), or that it is stale or missing. */
+  aero: string;
   /** What the pilot should do now, or what the simulator is busy with. */
   hint: string;
+}
+
+/** "quick bake", "full bake", "quick bake, stale", "none (not baked)"; "–" before the host said. */
+export function aeroText(aero: AeroInfo | undefined): string {
+  if (aero === undefined) return "–";
+  if (aero.level === "none") return "none (not baked)";
+  return `${aero.level} bake${aero.stale ? ", stale" : ""}`;
 }
 
 const SESSION_LABEL: Record<SessionStateName, string> = {
@@ -56,6 +65,8 @@ export function hudText(
   state: StateMessage | undefined,
   /** Height of the aircraft's lowest point above the ground, m (`heightAboveGround`). */
   heightM?: number,
+  /** From the aircraft message (#15). */
+  aero?: AeroInfo,
 ): HudText {
   const label = session === undefined ? "unknown" : SESSION_LABEL[session.state];
   const vel = state?.vel_ned;
@@ -69,6 +80,7 @@ export function hudText(
     altitude: heightM === undefined ? "–" : `${heightM.toFixed(1)} m`,
     speed: vel === undefined ? "–" : `${groundSpeed(vel).toFixed(1)} m/s`,
     climb: vel === undefined ? "–" : signed(climbRate(vel), "m/s"),
+    aero: aeroText(aero),
     hint: hint(connected, session),
   };
 }

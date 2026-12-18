@@ -1,8 +1,9 @@
 // Headless closed-loop hover (#6, #27, #34): unmodified ArduPlane SITL flies the example long-body
 // double-X tailsitter, compiled from examples/x-tail-tailsitter/aircraft.yaml (the motors at the
 // tips of the tail X verify their numbering and spin directions here), on our physics, motors only,
-// with a scripted pilot: arm, climb to 3 m, hover 10 s, check that each stick moves the aircraft
-// the right way, land, disarm.
+// with aerodynamics from its quick aero bake and the prop wash over the tail X (#15), with a
+// scripted pilot: arm, climb to 3 m, hover 10 s, check that each stick moves the aircraft the right
+// way, land, disarm.
 //
 // Skipped unless SITL_HOVER=1. scripts/sitl-hover.sh starts SITL with the copter-tailsitter
 // parameter file (docker/sitl/params/copter-tailsitter.parm, checked against the profile by
@@ -23,6 +24,7 @@ import { describe, expect, test } from "vitest";
 import { crashReason } from "./crash.js";
 import {
   compileExampleAircraft,
+  findExampleAeroBake,
   tailsitterRestHeightM,
   tailsitterSpawn,
 } from "./example-aircraft.js";
@@ -48,8 +50,20 @@ function headingDeg(t: TruthState): number {
   return Math.atan2(belly[1], belly[0]) * DEG;
 }
 
-/** The compiled example aircraft (examples/x-tail-tailsitter), as SITL's parameter file assumes. */
-const MODEL = compileExampleAircraft().model;
+/**
+ * The example's aero bake (#15): scripts/sitl-hover.sh bakes it first (scripts/aero-bake.sh), so
+ * it must be current. Without one the test fails instead of flying without aerodynamics.
+ */
+const BAKE = findExampleAeroBake();
+
+/**
+ * The compiled example aircraft (examples/x-tail-tailsitter), as SITL's parameter file assumes, with
+ * aerodynamics (the baked tables and the prop wash over the tail X) when the bake is there.
+ */
+const MODEL = compileExampleAircraft(
+  undefined,
+  BAKE.status === "none" ? {} : { aero: BAKE.tables },
+).model;
 const REST_HEIGHT_M = tailsitterRestHeightM(MODEL);
 
 const heightOf = (t: TruthState) => -t.positionNed[2] - REST_HEIGHT_M;
@@ -102,6 +116,11 @@ interface CheckResult {
 
 describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane SITL", () => {
   test("example double-X tailsitter: arm, climb to 3 m, hover 10 s, stick checks, land, disarm", async () => {
+    // Flown with aerodynamics enabled: the current quick bake and the prop wash over the tail X.
+    expect(BAKE.status, "examples/x-tail-tailsitter/baked: run scripts/aero-bake.sh").toBe(
+      "current",
+    );
+    expect(MODEL.aero?.washed.length).toBe(4);
     const model = MODEL;
     const link = await ArduPilotJsonLink.open({
       address: "127.0.0.1",
@@ -204,6 +223,7 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
 
       const wallS = (performance.now() - wallStart) / 1000;
       const summary = [
+        `aero: ${BAKE.status} ${BAKE.status === "none" ? "" : `${BAKE.tables.level} bake ${BAKE.tables.solver}`}, washed wing area per rotor ${MODEL.aero?.washed.map((w) => `${(w.areaM2 * 1e4).toFixed(1)} cm²`).join(", ")}`,
         `sim ${result.truth.timeS.toFixed(1)} s in ${wallS.toFixed(1)} s wall (${(result.truth.timeS / wallS).toFixed(1)}x), ${result.frames} frames, ${result.resets} resets, stopped by ${result.stoppedBy}`,
         `outputs live at ${liveOutputsAtS?.toFixed(2)} s, props spinning at ${propsSpunAtS?.toFixed(2)} s after ${pilot.armAttempts} refused arm attempts, armed (MAVLink) at ${armedSeenAtS?.toFixed(2)} s, disarmed at ${disarmedAfterFlightAtS?.toFixed(2)} s`,
         `phases: ${phaseLog.join(" | ")}`,

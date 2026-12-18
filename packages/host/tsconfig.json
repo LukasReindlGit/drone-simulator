@@ -4,6 +4,7 @@
   "include": ["src"],
   "references": [
     { "path": "../aircraft" },
+    { "path": "../bake" },
     { "path": "../catalog" },
     { "path": "../design" },
     { "path": "../firmware-ardupilot" },

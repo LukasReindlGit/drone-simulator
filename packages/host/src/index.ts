@@ -1,4 +1,5 @@
 // Simulation host: session and gateway. See docs/07-architecture.md sections 4 and 8.
+export { type AeroBake, aeroInfo, findAeroBake } from "./aero-bake.js";
 export {
   type ContactReport,
   CRASH_GEAR_SPEED_MPS,
@@ -11,6 +12,8 @@ export {
 } from "./crash.js";
 export {
   compileExampleAircraft,
+  exampleDir,
+  findExampleAeroBake,
   loadExampleAircraft,
   tailsitterRestHeightM,
   tailsitterSpawn,

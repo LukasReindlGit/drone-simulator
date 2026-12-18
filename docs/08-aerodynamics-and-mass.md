@@ -52,7 +52,9 @@ scripts/aero-bake.sh                                       # the tests that run 
 ```
 
 The bake of the example takes about 17 s. Results are not in git (`baked/` is ignored): they are
-regenerated from the aircraft file. The tables are not yet used in flight (separate issue).
+regenerated from the aircraft file. Since [#15](https://github.com/LukasReindlGit/drone-simulator/issues/15)
+the flight loop uses them (see "In flight" below); `scripts/fly.sh` and `scripts/sitl-hover.sh` bake
+the example first.
 
 ![Coefficients of the x-tail example over α at β = 0, one line per airspeed](img/x-tail-tailsitter-aero-alpha.svg)
 
@@ -153,6 +155,57 @@ against them.
 - **Prop wash.** How much air the props blow over the wings depends on throttle at that instant, and in hover it is most of the airflow. The bake provides the coefficients; the flight loop computes the local airflow from a propeller model and applies them to it.
 - **Control surfaces**, if we add them, become one more axis of the tables.
 
+### In flight ([#15](https://github.com/LukasReindlGit/drone-simulator/issues/15))
+
+**Which bake.** The host reads the aircraft's `baked/aero-*.json` (`findAeroBake` in
+`packages/host/src/aero-bake.ts`). A file is **current** when its input hash equals the hash of the
+aircraft's skeleton geometry with the file's own grid and solver, and that solver is today's quick
+method (or a full bake). A current full bake wins over a current quick one. With no current bake the
+newest **stale** one is flown anyway (the nearest thing there is), and with none the aircraft flies
+without aerodynamics. The browser's HUD shows "quick bake", "quick bake, stale" or "none (not
+baked)" (the `aero` field of the `aircraft` message). `scripts/fly.sh` bakes the example before it
+starts (read back from `baked/` when nothing changed); if the bake fails it warns and flies what is
+there.
+
+**The force source** (`aeroSource` in `packages/physics/src/aero.ts`; every equation names its
+source in the code and has a unit test against a hand calculation):
+1. *Air data.* The velocity of the tables' reference point through still air, in body axes, gives
+   V, α = atan2(w, u) and β = asin(v/V) (Stevens and Lewis, eq. 2.3-6, the tables' convention).
+2. *Interpolation.* Trilinear in (α, β, V) between the eight surrounding grid points. α and β cover
+   every direction; outside the airspeed grid the nearest baked airspeed holds (named approximation;
+   below the slowest one q makes the force small anyway).
+3. *Forces and moments.* F = q·S·C turned from wind to body axes (the inverse of the bake's
+   conversion), M = q·S·(b·C_l, c·C_m, b·C_n) about the reference point, and **shifted to the current
+   CG**: M_cg = M_ref + (r_ref − r_cg) × F. So moving the battery never needs a new bake.
+4. *Prop wash.* When the SimModel is compiled, `washedAreas` (`packages/design/src/prop-wash.ts`)
+   finds for each rotor the wing area inside its slipstream: behind the disc along the thrust axis
+   and within the slipstream radius R_s(x) = R/√(w(x)/vᵢ), with w(x)/vᵢ = 1 + x/√(x² + R²), the axial
+   velocity of a semi-infinite vortex cylinder (Branlard and Gaunaa 2015; 1 at the disc, 2 far
+   behind, as momentum theory says). For the example each tail motor washes 25.4 cm² of the outer
+   end of its own tail arm; the main X is upstream of the props and gets none. At every step the
+   induced velocity vᵢ comes from the rotor's thrust by Glauert's momentum theory,
+   T = 2ρA·vᵢ·√(V_e² + (V_a + vᵢ)²), and the washed area's force is that of the same area in the
+   local flow (its own velocity plus vᵢ·w(x)/vᵢ along the thrust axis) instead of the free stream,
+   acting at the area's centroid.
+
+Named approximations of the flight model, besides those of the bake:
+- **The washed area feels the whole aircraft's force per unit of wing area**: the tables' force
+  times the washed area over the planform area of all panels (exact if the whole aircraft were in
+  the slipstream). The tables have no per-panel breakdown; a full bake or per-component tables
+  would replace this.
+- The slipstream has the shape of a hovering propeller's whatever the thrust and airspeed, stays
+  on the thrust axis (a cross flow does not bend it), and its velocity on the axis holds across it.
+  In descent through its own wake (vortex ring state) momentum theory does not hold.
+- The thrust itself does not change with the airspeed: the propeller data are static tests.
+- No wind; the tables have no rate derivatives, so rotation enters only through the velocity of the
+  reference point and of each washed area.
+- ISA sea-level air density, 1.225 kg/m³ (`Environment.airDensityKgPerM3`).
+
+**Seen in the closed-loop hover** (`scripts/sitl-hover.sh`, with the current quick bake): in hover
+the free stream is close to zero, so the wash over the tail X is nearly all of the aerodynamics. In
+one run the aircraft held 3.00–3.33 m with 0.2–0.3° of tilt, the stick checks moved it the right way, and it
+landed without a crash.
+
 "Real" here means computed from the real geometry with established solvers. At this size, stall and transition remain the least trustworthy region even with CFD, so the comparison against a printed aircraft still matters.
 
 ## When a bake becomes stale
@@ -170,7 +223,7 @@ Aero moments are stored about a fixed reference point and shifted to the current
 
 - New module **`bake`**, running on the host as a background job with progress shown in the browser. Solvers (XFOIL, AVL/VSPAERO, OpenFOAM) run in Docker behind one interface: geometry in, tables out. A solver can be replaced without touching the physics.
 - Results are stored in the aircraft directory under `baked/`, keyed by a hash of their inputs. Staleness is a hash mismatch.
-- `SimModel` carries the structure mass properties and the coefficient tables. In `physics`, a table-based aero `ForceSource` replaces the single drag term.
+- `SimModel` carries the structure mass properties and the coefficient tables (`SimModel.aero`, since #15). In `physics`, a table-based aero `ForceSource` adds the aerodynamics (there was no drag term before).
 - The flight loop, firmware link and Blender addon do not change.
 
 ## To validate early

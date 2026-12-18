@@ -1,6 +1,14 @@
 // Skeleton templates, mass properties, SimModel compiler. No I/O. See docs/07-architecture.md.
 
 export {
+  type AeroGrid,
+  type AeroReference,
+  type AeroTables,
+  COEFFICIENTS,
+  type CoefficientName,
+  checkTables,
+} from "./aero-tables.js";
+export {
   type CompiledAircraft,
   type CompileOptions,
   cgInsideRotors,
@@ -22,6 +30,12 @@ export {
   rotationFromDeg,
 } from "./mass.js";
 export {
+  slipstreamRadiusM,
+  slipstreamVelocityRatio,
+  washedAreas,
+  wingAreaM2,
+} from "./prop-wash.js";
+export {
   type RotorCurves,
   rotorCurves,
   SINGLE_POINT_THRUST_EXPO,
@@ -29,6 +43,7 @@ export {
 } from "./propulsion.js";
 export type {
   ActuatorId,
+  AeroModel,
   BatteryModel,
   ContactPoint,
   Curve,
@@ -36,6 +51,7 @@ export type {
   Rotor,
   SimModel,
   Vec3,
+  WashedArea,
 } from "./sim-model.js";
 export {
   expandSkeleton,

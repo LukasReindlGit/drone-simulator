@@ -22,6 +22,7 @@ import type { SimModel, Skeleton } from "@drone-sim/design";
 import type { FirmwareFrame } from "@drone-sim/firmware-ardupilot";
 import type { TruthState } from "@drone-sim/physics";
 import {
+  type AeroInfo,
   type AircraftMessage,
   encodeMessage,
   type HostMessage,
@@ -86,7 +87,13 @@ export interface AircraftInfo {
   motorActuators: string[];
 }
 
-export function describeAircraft(name: string, skeleton: Skeleton, model: SimModel): AircraftInfo {
+/** `aero`: which aero bake the flight uses (#15), for the browser to show; left out if unknown. */
+export function describeAircraft(
+  name: string,
+  skeleton: Skeleton,
+  model: SimModel,
+  aero?: AeroInfo,
+): AircraftInfo {
   const slots = skeleton.slots.filter((s) => s.kind === "motor");
   return {
     motorActuators: slots.map((s) => s.actuatorId),
@@ -133,6 +140,7 @@ export function describeAircraft(name: string, skeleton: Skeleton, model: SimMod
               tip_te: f.tipTrailingEdge,
             })),
           }),
+      ...(aero === undefined ? {} : { aero }),
     },
   };
 }

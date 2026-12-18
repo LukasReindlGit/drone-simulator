@@ -1,7 +1,9 @@
 // The aero bake's input: the lifting surfaces of a skeleton as straight tapered panels, with the
 // reference values the coefficients are normalised by. Pure, no I/O. Body frame FRD from the nose
 // datum, SI units. See docs/08-aerodynamics-and-mass.md.
-import type { Skeleton, Vec3, Wing } from "@drone-sim/design";
+import type { AeroReference, Skeleton, Vec3, Wing } from "@drone-sim/design";
+
+export type { AeroReference } from "@drone-sim/design";
 
 /**
  * The airfoil every panel gets until the aircraft file has a field for it: a named placeholder,
@@ -22,18 +24,6 @@ export interface AeroPanel {
   tipChordM: number;
   /** Airfoil name in XFOIL's notation, e.g. `NACA 0012`. */
   airfoil: string;
-}
-
-/** What the coefficients are normalised by: F = q·S·C, M = q·S·l·C with l = b or c. */
-export interface AeroReference {
-  /** Moments are taken about this fixed point, m, FRD from the nose datum. */
-  pointBody: Vec3;
-  /** m². */
-  areaM2: number;
-  /** For the pitching moment, m. */
-  chordM: number;
-  /** For the rolling and yawing moments, m. */
-  spanM: number;
 }
 
 /** A round body along body x, as `Fuselage` of the skeleton. */

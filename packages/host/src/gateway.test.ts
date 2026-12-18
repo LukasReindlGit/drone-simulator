@@ -340,6 +340,31 @@ describe("messages from the session", () => {
     expect(message.motors.map((m) => m.prop_diameter)).toEqual([0.1016, 0.1016, 0.1016, 0.1016]);
   });
 
+  test("the example's flaps have servos; the state message carries their commands and angles (#35)", () => {
+    const { flaps } = describeAircraft(
+      "x-tail-tailsitter",
+      expectSkeleton(),
+      compileExampleAircraft().model,
+    );
+    expect(flaps).toEqual([
+      { actuator: "flap1", modelIndex: 0 },
+      { actuator: "flap2", modelIndex: 1 },
+      { actuator: "flap3", modelIndex: 2 },
+      { actuator: "flap4", modelIndex: 3 },
+    ]);
+    const truth = { ...truthAt(1), flapDeflectionsRad: [0.1, -0.2, 0, 0.3] };
+    const m = stateMessage(truth, [], 1, [
+      { command: 0.5, modelIndex: 0 },
+      { command: -1, modelIndex: 1 },
+      { command: 0, modelIndex: -1 },
+      { command: 1, modelIndex: 3 },
+    ]);
+    expect(m.flap_commands).toEqual([0.5, -1, 0, 1]);
+    // A flap without a servo stays at neutral.
+    expect(m.flap_angles).toEqual([0.1, -0.2, 0, 0.3]);
+    expect(stateMessage(truthAt(1), [], 1).flap_angles).toBeUndefined();
+  });
+
   test("stateMessage carries the CG velocity", () => {
     const m = stateMessage({ ...truthAt(1), velocityNed: [3, -4, 0.5] }, [], 1);
     expect(m.vel_ned).toEqual([3, -4, 0.5]);

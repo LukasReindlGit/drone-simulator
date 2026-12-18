@@ -55,6 +55,11 @@ parts:
   flight_controller: # placeholder, no product
     kind: component
     mass_kg: 0.02
+  # Placeholder, no product: the mass and speed of a typical 5 g micro servo, not a datasheet.
+  flap_servo:
+    kind: servo
+    mass_kg: 0.005
+    speed_s_per_60deg: 0.1
 mounts:
   # The battery lies along the fuselage (x -0.117 .. -0.223), its rear half at the main wing's
   # root chord (x -0.165 .. -0.285).
@@ -64,6 +69,12 @@ mounts:
   - { id: m2, part: motor, slot: motor_2 }
   - { id: m3, part: motor, slot: motor_3 }
   - { id: m4, part: motor, slot: motor_4 }
+  # A servo per tail flap (#35), at the middle of its hinge line. The travel is the linkage's,
+  # a placeholder: ±25° about the hinge.
+  - { id: s1, part: flap_servo, slot: flap_1, deflection_deg: [-25, 25] }
+  - { id: s2, part: flap_servo, slot: flap_2, deflection_deg: [-25, 25] }
+  - { id: s3, part: flap_servo, slot: flap_3, deflection_deg: [-25, 25] }
+  - { id: s4, part: flap_servo, slot: flap_4, deflection_deg: [-25, 25] }
 # Hand-entered until the mass bake exists (#13), which will replace it: everything that is not a
 # part above. Placeholder estimate, four pieces (x of each piece's centroid, m):
 #   fuselage 0.25 kg, a thin round shell 0.45 m long, radius 0.06 m, at x = -0.225;

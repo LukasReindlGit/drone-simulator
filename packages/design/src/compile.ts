@@ -3,6 +3,7 @@
 // No I/O. Contract: docs/07-architecture.md section 3.
 import { AircraftFileError } from "@drone-sim/aircraft";
 import type { AeroTables } from "./aero-tables.js";
+import { flapActuators } from "./flaps.js";
 import { aircraftMass, fileStructureMass, type MassProperties } from "./mass.js";
 import { washedAreas, wingAreaM2 } from "./prop-wash.js";
 import { rotorCurves } from "./propulsion.js";
@@ -69,9 +70,10 @@ export interface CompiledAircraft {
 
 /**
  * Compiles a loaded aircraft into a SimModel: mass properties (`aircraftMass`), a rotor for every
- * propulsion part in a motor slot (`rotorCurves`), the skeleton's contact points and the mounted
- * battery. Throws `AircraftFileError` for an aircraft that cannot be compiled: no battery or more
- * than one, or a propulsion test that gives no thrust.
+ * propulsion part in a motor slot (`rotorCurves`), a flap actuator for every servo in a flap slot
+ * (`flapActuators`), the skeleton's contact points and the mounted battery. Throws
+ * `AircraftFileError` for an aircraft that cannot be compiled: no battery or more than one, or a
+ * propulsion test that gives no thrust.
  */
 export function compileAircraft(
   loaded: LoadedAircraft,
@@ -101,7 +103,7 @@ export function compileAircraft(
   aircraft.mounts.forEach((mount) => {
     const part = aircraft.parts[mount.part];
     const slot = skeleton.slots.find((s) => s.id === mount.slot);
-    if (part?.kind !== "propulsion" || slot === undefined) return;
+    if (part?.kind !== "propulsion" || slot?.kind !== "motor") return;
     const path = `parts.${mount.part}`;
     rotors.push({
       actuatorId: slot.actuatorId,
@@ -133,6 +135,7 @@ export function compileAircraft(
     }
   });
 
+  const flaps = flapActuators(loaded, rotors);
   const model: SimModel = {
     massKg: mass.massKg,
     cgBody: mass.cgBody,
@@ -149,6 +152,7 @@ export function compileAircraft(
         washed: washedAreas(skeleton.wings, rotors),
       },
     }),
+    ...(flaps.length > 0 && { flaps }),
   };
   warnings.push(...designWarnings(model, options.gravityMps2));
   return { model, warnings };

@@ -153,7 +153,7 @@ against them.
 
 ### What cannot be fully precalculated
 - **Prop wash.** How much air the props blow over the wings depends on throttle at that instant, and in hover it is most of the airflow. The bake provides the coefficients; the flight loop computes the local airflow from a propeller model and applies them to it.
-- **Control surfaces**, if we add them, become one more axis of the tables.
+- **Control surfaces** are not an axis of the tables yet: the tail flaps of [#35](https://github.com/LukasReindlGit/drone-simulator/issues/35) add their own increment from thin-airfoil theory on top of them ("Flaps" below).
 
 ### In flight ([#15](https://github.com/LukasReindlGit/drone-simulator/issues/15))
 
@@ -204,7 +204,42 @@ Named approximations of the flight model, besides those of the bake:
 **Seen in the closed-loop hover** (`scripts/sitl-hover.sh`, with the current quick bake): in hover
 the free stream is close to zero, so the wash over the tail X is nearly all of the aerodynamics. In
 one run the aircraft held 3.00–3.33 m with 0.2–0.3° of tilt, the stick checks moved it the right way, and it
-landed without a crash.
+landed without a crash. With the flaps of #35 in the loop it held 3.00–3.32 m with 0.2° of tilt, the
+stick checks again moved it the right way, and the flaps moved at most 4.3° (one run).
+
+### Flaps ([#35](https://github.com/LukasReindlGit/drone-simulator/issues/35))
+
+The tables are baked with the flaps at neutral. A deflected flap adds a lift and a pitching moment
+to its wing panel on top of them (`flapSource` in `packages/physics/src/flap.ts`; each equation is
+cited there and has a unit test against a hand calculation):
+
+1. *Section.* Thin-airfoil theory for a plain flap of chord fraction E (Glauert, ARC R&M 1095,
+   1927): with cos θ_h = 2E − 1 the flap effectiveness is τ = 1 − (θ_h − sin θ_h)/π, so
+   ΔC_l = 2π·τ·δ, and the pitching moment about the quarter chord changes by
+   ΔC_m = −½·sin θ_h·(1 − cos θ_h)·δ. For the example's E = 0.35, τ = 0.707.
+2. *Panel.* The finite panel's lift slope from Helmbold's equation, a = 2πA/(2 + √(A² + 4))
+   (Raymer eq. 12.6, unswept, incompressible), times τ: ΔC_L = a·τ·δ (DATCOM's method for a
+   full-span plain flap with its 2-D-to-3-D chord correction taken as 1). The panel sits on the
+   fuselage, which is taken as a reflection plane: A = 2b²/S. For the example's tail arm
+   (b = 7 cm, S = 42 cm²), A = 2.33 and a·τ = 2.0 per radian.
+3. *Local flow.* q̄S = Σ ½ρ·V_c²·A over the panel's parts: the part in each rotor's slipstream (the
+   same `washedAreas` as the wings, for this panel alone) with the slipstream added to its velocity
+   (momentum theory, as for the wings' prop wash), and the rest in its own flow. V_c is the flow
+   along the chord, from leading to trailing edge; air from behind gives nothing.
+4. *Force and moment.* ΔF = q̄S·a·τ·δ along the panel's normal ĉ × ĥ (ĉ the chord axis, ĥ the
+   hinge axis from root to tip), acting at the panel's quarter chord at its area centroid's span
+   station, plus the couple q̄S·c̄·ΔC_m along ĥ.
+5. *Servo.* Each flap follows its command (−1..1 to the mount's `deflection_deg` travel, linear on
+   each side of neutral) at the servo's rated speed, 60° per `speed_s_per_60deg`, and stops there.
+
+Named approximations: only the chordwise component of the flow counts (simple sweep theory); the
+force acts along the panel's normal, not across the local flow (small angles of attack); the
+increment is linear and does not stall; the 2-D pitching moment applies to the whole panel; the
+washed parts' force acts at the panel's force point; overlapping slipstreams leave no negative
+free area; the servo has no load, no acceleration and no dead band, draws no current from the
+flight battery, and its new position holds over each physics step. With the flaps at neutral the
+force is exactly zero, so the hover and every flight without flap commands are unchanged
+(`flap.test.ts`).
 
 "Real" here means computed from the real geometry with established solvers. At this size, stall and transition remain the least trustworthy region even with CFD, so the comparison against a printed aircraft still matters.
 

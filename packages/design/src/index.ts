@@ -18,6 +18,7 @@ export {
   designWarnings,
   thrustToWeight,
 } from "./compile.js";
+export { flapActuators, type PanelGeometry, panelGeometry } from "./flaps.js";
 export {
   aircraftMass,
   combineMass,
@@ -47,6 +48,7 @@ export type {
   BatteryModel,
   ContactPoint,
   Curve,
+  FlapActuator,
   Mat3,
   Rotor,
   SimModel,
@@ -56,11 +58,13 @@ export type {
 export {
   expandSkeleton,
   type Flap,
+  type FlapSlot,
   type Fuselage,
   type LoadedAircraft,
   loadAircraft,
   type MotorSlot,
   type Skeleton,
   type SkeletonContact,
+  type Slot,
   type Wing,
 } from "./templates.js";

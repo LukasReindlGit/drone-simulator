@@ -103,7 +103,8 @@ describe.skipIf(process.env.SITL_SESSION !== "1")("session on ArduPlane SITL", (
       onState: (s) => states.push(s.kind),
       onFrame: (t, f) => {
         truth = t;
-        motors = Object.values(f.actuators);
+        // The motors only: the flaps' commands (#35) are -1..1 around neutral.
+        motors = model.rotors.map((r) => f.actuators[r.actuatorId] ?? 0);
         const hoverS = pilot.phaseStartS.hover;
         if (
           killRequestedAtS === undefined &&

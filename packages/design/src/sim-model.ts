@@ -9,7 +9,7 @@ export type Vec3 = readonly [number, number, number];
 /** A 3x3 matrix as three rows. */
 export type Mat3 = readonly [Vec3, Vec3, Vec3];
 
-/** Names one actuator of the aircraft, e.g. "motor1", later "elevon_left". */
+/** Names one actuator of the aircraft, e.g. "motor1" or "flap1". */
 export type ActuatorId = string;
 
 /**
@@ -93,6 +93,47 @@ export interface AeroModel {
   washed: readonly WashedArea[];
 }
 
+/**
+ * A movable flap on the trailing edge of a wing panel, driven by a servo (#35). Geometry is that
+ * of the whole panel the flap belongs to: the flap changes the lift of the panel's section
+ * (thin-airfoil theory, physics/src/flap.ts). Positive deflection is right-handed about the hinge
+ * axis, from the panel's root to its tip.
+ */
+export interface FlapActuator {
+  /** The actuator command (-1..1) that drives this flap's servo; 0 is neutral. */
+  actuatorId: ActuatorId;
+  /** Unit vector along the hinge line, from root to tip, FRD. */
+  hingeAxisBody: Vec3;
+  /** Unit vector along the panel's chord, from leading to trailing edge, FRD. */
+  chordAxisBody: Vec3;
+  /**
+   * Where the force acts: the panel's quarter-chord point at its area centroid's span station,
+   * m, FRD from the design datum.
+   */
+  forcePointBody: Vec3;
+  /** Planform area of the whole panel (not only the flap), m². */
+  panelAreaM2: number;
+  /** Mean chord of the panel, area over span, m. */
+  panelChordM: number;
+  /**
+   * Effective aspect ratio of the panel. For a panel on a fuselage the body is taken as a
+   * reflection plane, so it is that of the panel and its mirror image: 2·b²/S.
+   */
+  aspectRatio: number;
+  /** Flap chord over panel chord, 0..1. */
+  chordFraction: number;
+  /** Deflection at command -1 (negative) and +1 (positive), rad. */
+  minDeflectionRad: number;
+  maxDeflectionRad: number;
+  /** The servo's speed, rad/s: how fast the flap follows its command. */
+  rateRadPerS: number;
+  /**
+   * The part of the panel's area in each rotor's slipstream (prop-wash.ts), like `AeroModel.washed`
+   * for this panel alone. Empty when no propeller blows over it.
+   */
+  washed: readonly WashedArea[];
+}
+
 /** design → physics. Physics knows nothing else about an aircraft. */
 export interface SimModel {
   massKg: number;
@@ -105,4 +146,6 @@ export interface SimModel {
   battery: BatteryModel;
   /** Left out when no aero bake is given: then the airframe feels no aerodynamic force. */
   aero?: AeroModel;
+  /** Flaps with a servo (#35). Left out, or empty, for an aircraft without movable flaps. */
+  flaps?: readonly FlapActuator[];
 }

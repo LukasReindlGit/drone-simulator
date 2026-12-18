@@ -71,3 +71,14 @@ export {
 } from "./servo-packet.js";
 export { type SitlDockerOptions, sitlDockerArgs } from "./sitl-docker.js";
 export { type Datagram, type DatagramTransport, openUdpTransport } from "./transport.js";
+export {
+  type CopterOutputs,
+  checkXTailFlaps,
+  dspoilerOutputs,
+  flapCommands,
+  flapMoment,
+  flapTorquePerOutput,
+  SERVO_FUNCTION,
+  X_TAIL_FLAPS,
+  X_TAIL_MIXING,
+} from "./x-tail-flaps.js";

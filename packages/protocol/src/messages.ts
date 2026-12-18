@@ -37,6 +37,16 @@ export interface StateMessage {
   rtf: number | null;
   /** CG velocity in the NED world, m/s (#22: the HUD's speed). Optional for older hosts. */
   vel_ned?: Vec3;
+  /**
+   * The flaps' servo commands from the firmware, -1..1 (0 neutral), in the order of the aircraft
+   * message's `flaps` (#35). Left out for an aircraft without flaps and by older hosts.
+   */
+  flap_commands?: number[];
+  /**
+   * Where the servos have moved the flaps, rad, in the same order: positive is right-handed about
+   * the hinge line from root (`root_le`) to tip (`tip_le`). Left out like `flap_commands`.
+   */
+  flap_angles?: number[];
 }
 
 /** browser → host, about 50 Hz. `seq` grows by one per message; the host drops old ones. */
@@ -188,6 +198,10 @@ function list(value: unknown, where: string): unknown[] {
   return value;
 }
 
+function finiteList(value: unknown, where: string): number[] {
+  return list(value, where).map((x, i) => finite(x, `${where}[${i}]`));
+}
+
 /** Parses the text of one message; throws `ProtocolError` if it is not a valid v1 message. */
 export function parseMessage(text: string): Message {
   let json: unknown;
@@ -212,6 +226,12 @@ export function parseMessage(text: string): Message {
         motors: list(m.motors, "motors").map((x, i) => finite(x, `motors[${i}]`)),
         rtf,
         ...(m.vel_ned === undefined ? {} : { vel_ned: vec3(m.vel_ned, "vel_ned") }),
+        ...(m.flap_commands === undefined
+          ? {}
+          : { flap_commands: finiteList(m.flap_commands, "flap_commands") }),
+        ...(m.flap_angles === undefined
+          ? {}
+          : { flap_angles: finiteList(m.flap_angles, "flap_angles") }),
       };
     }
     case "reset":

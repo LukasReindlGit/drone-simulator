@@ -47,6 +47,10 @@ interface DebugInfo {
   lastT: number | undefined;
   lastPosNed: readonly number[] | undefined;
   lastVelNed: readonly number[] | undefined;
+  /** The flaps' angles in the newest state, rad (#35); undefined without flaps. */
+  flapAngles: readonly number[] | undefined;
+  /** The largest flap angle received so far, |rad|: the flaps did move. */
+  maxFlapAngleRad: number;
   /** Height of the aircraft's lowest point above the ground, m, as the HUD shows it. */
   heightM: number | undefined;
   aircraft: string | undefined;
@@ -101,6 +105,8 @@ const debug: DebugInfo = {
   lastT: undefined,
   lastPosNed: undefined,
   lastVelNed: undefined,
+  flapAngles: undefined,
+  maxFlapAngleRad: 0,
   heightM: undefined,
   aircraft: undefined,
   aero: undefined,
@@ -209,6 +215,11 @@ function onMessage(m: HostMessage): void {
       debug.lastT = m.t;
       debug.lastPosNed = m.pos_ned;
       debug.lastVelNed = m.vel_ned;
+      debug.flapAngles = m.flap_angles;
+      debug.maxFlapAngleRad = Math.max(
+        debug.maxFlapAngleRad,
+        ...(m.flap_angles ?? []).map((a) => Math.abs(a)),
+      );
       break;
     case "session":
       session = m;

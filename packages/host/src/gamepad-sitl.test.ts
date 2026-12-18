@@ -128,7 +128,8 @@ describe.skipIf(process.env.SITL_GAMEPAD !== "1" || process.env.DRONE_SIM_CHROMI
         },
         onFrame: (t, f) => {
           truth = t;
-          motors = Object.values(f.actuators);
+          // The motors only: the flaps' commands (#35) are -1..1 around neutral.
+          motors = model.rotors.map((r) => f.actuators[r.actuatorId] ?? 0);
           gateway.onFrame(t, f);
           if (t.timeS > LIMIT_S) session?.stop();
         },

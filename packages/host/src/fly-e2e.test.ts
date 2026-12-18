@@ -9,7 +9,7 @@
 // Skipped unless DRONE_SIM_FLY_URL (the URL fly.sh printed) and DRONE_SIM_CHROMIUM are set:
 // scripts/fly-e2e.sh starts fly.sh and runs this file in the browser image (docker/browser).
 // DRONE_SIM_SCREENSHOT=<path> keeps a screenshot of the flight (and <path>-pilot.png of the
-// pilot's view).
+// pilot's view, <path>-flaps.png of the side view in flight with the X-tail flaps, #35).
 //
 // Remote mode (#28, `scripts/fly-e2e.sh --remote`, DRONE_SIM_FLY_PASSWORD_FILE set): without a
 // login the page, the assets and the WebSocket are refused; the browser logs in through the login
@@ -100,6 +100,8 @@ interface DebugInfo {
   assistPhase: string;
   assistText: string;
   linkMessage?: string;
+  flapAngles?: number[];
+  maxFlapAngleRad: number;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -293,10 +295,23 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
         await holdUntil("ArrowUp", "6 m from the pad", (x) => distance(x.lastPosNed) >= 6, 60);
         expect(await hud("hud-speed")).toMatch(/^\d+\.\d m\/s$/);
         if (screenshot !== undefined) await p.screenshot({ path: screenshot });
-        // C: the pilot's view from the ground, for the second screenshot; then back to the chase.
+        // The X-tail flaps (#35) are in every state message and the firmware moved them in flight.
+        expect(d?.flapAngles).toHaveLength(4);
+        note(`max flap deflection ${(((d?.maxFlapAngleRad ?? 0) * 180) / Math.PI).toFixed(1)} deg`);
+        expect(d?.maxFlapAngleRad ?? 0).toBeGreaterThan(0.001);
+        // C: the side view of the flaps in flight, then the pilot's view from the ground for the
+        // next screenshot; then back to the chase.
         for (const next of ["side", "pilot"]) {
           await tap("KeyC");
           await waitFor(`${next} view`, (x) => x.camera === next, 5);
+          if (next === "side" && screenshot !== undefined) {
+            await sleep(500);
+            await read();
+            note(
+              `flaps ${d?.flapAngles?.map((a) => ((a * 180) / Math.PI).toFixed(1)).join(" ")} deg`,
+            );
+            await p.screenshot({ path: screenshot.replace(/\.png$/, "-flaps.png") });
+          }
         }
         await sleep(500);
         if (screenshot !== undefined) {

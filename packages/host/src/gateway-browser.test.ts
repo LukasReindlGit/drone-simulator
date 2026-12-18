@@ -140,7 +140,10 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
       }
       return seen.size;
     })()`);
-    expect(colours).toBeGreaterThan(8);
+    // Sky, ground, aircraft and outline are at least 5 colours; a blank or crashed canvas has 1 or 2.
+    // (The toon style uses few flat colours: the CI software renderer drew exactly 8, so a higher
+    // threshold made this flaky without checking anything more.)
+    expect(colours).toBeGreaterThan(4);
 
     if (screenshot !== undefined) await page.screenshot({ path: screenshot });
     expect(errors).toEqual([]);

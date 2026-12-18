@@ -2,10 +2,11 @@
 // z = South: `coords.ts`), so they can be tested without a renderer. One key cycles the views.
 import type { V3 } from "./coords.js";
 
-export type CameraView = "chase" | "pilot" | "top";
-export const CAMERA_VIEWS: readonly CameraView[] = ["chase", "pilot", "top"];
+export type CameraView = "chase" | "side" | "pilot" | "top";
+export const CAMERA_VIEWS: readonly CameraView[] = ["chase", "side", "pilot", "top"];
 export const VIEW_LABEL: Readonly<Record<CameraView, string>> = {
   chase: "Chase",
+  side: "Side view",
   pilot: "Pilot on the ground",
   top: "From above",
 };
@@ -29,7 +30,9 @@ export function nextView(view: CameraView): CameraView {
 /**
  * Where the camera wants to be for the aircraft at `aircraft` (render world, m), facing
  * `headingNe` (unit [north, east], `flight-data.ts`), with `sizeM` its radius.
- * - chase: behind and a little above, looking a little over it, so the way ahead shows.
+ * - chase: close behind and a little above, looking a little over it, so the way ahead shows.
+ * - side: level with it, off its right side, looking straight at it: the whole body and both
+ *   X shapes show, also when it stands on its tail.
  * - pilot: at `PILOT_EYE`, looking at it.
  * - top: high above, north up, looking down at it.
  */
@@ -42,14 +45,28 @@ export function cameraGoal(
   const [ax, ay, az] = aircraft;
   switch (view) {
     case "chase": {
-      const distance = Math.max(2.5, sizeM * 7);
+      // Close enough that the aircraft fills a clear part of the frame (about a third of the
+      // height at a 55° field of view) while the pad and the next ring stay in view ahead.
+      const distance = Math.max(1.1, sizeM * 4.5);
       // North is -z, east is +x in the render world.
       const fx = headingNe[1];
       const fz = -headingNe[0];
-      const y = Math.max(MIN_CAMERA_HEIGHT_M, ay + distance * 0.35);
+      const y = Math.max(MIN_CAMERA_HEIGHT_M, ay + distance * 0.25);
       return {
         position: [ax - fx * distance, y, az - fz * distance],
         target: [ax + fx * sizeM * 2, ay + sizeM * 0.5, az + fz * sizeM * 2],
+      };
+    }
+    case "side": {
+      const distance = Math.max(1.4, sizeM * 5);
+      // The right of the heading in the render world (north −z, east +x).
+      // Forward is (east, −north) = (h1, −h0); right is forward turned 90° clockwise seen from
+      // above: (h0, h1).
+      const rx = headingNe[0];
+      const rz = headingNe[1];
+      return {
+        position: [ax + rx * distance, Math.max(MIN_CAMERA_HEIGHT_M, ay), az + rz * distance],
+        target: [ax, ay, az],
       };
     }
     case "pilot":

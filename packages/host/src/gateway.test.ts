@@ -336,6 +336,8 @@ describe("messages from the session", () => {
     expect(message.fuselage).toEqual({ nose: [0, 0, 0], tail: [-0.45, 0, 0], diameter: 0.12 });
     expect(message.flaps?.map((f) => f.wing)).toEqual(["tail_1", "tail_2", "tail_3", "tail_4"]);
     expect(message.flaps?.[0]?.tip_te).toEqual(skeleton.flaps?.[0]?.tipTrailingEdge);
+    // The F2004's 4" propeller: 4 × 0.0254 m.
+    expect(message.motors.map((m) => m.prop_diameter)).toEqual([0.1016, 0.1016, 0.1016, 0.1016]);
   });
 
   test("stateMessage carries the CG velocity", () => {

@@ -1,4 +1,4 @@
-// Flying in the browser (#22): the host behind scripts/fly.sh. One flight of the example X-wing
+// Flying in the browser (#22): the host behind scripts/fly.sh. One flight of the example
 // tailsitter on a SITL that the script started, the gateway serving the web app, the firmware's
 // MAVLink status wired to the HUD. A reset (the browser's `reset` message) ends this host with
 // `RESET_EXIT_CODE`; the script then starts SITL and the host afresh, so every flight begins on the

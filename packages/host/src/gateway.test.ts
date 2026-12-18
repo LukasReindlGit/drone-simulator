@@ -313,13 +313,29 @@ describe("messages from the session", () => {
   test("describeAircraft lists the four wings and motors of the X-wing from its skeleton", () => {
     const { message, motorActuators } = describeAircraft(
       "x-wing",
-      expectSkeleton(),
+      loadExampleAircraft("x-wing-tailsitter").skeleton,
       XWING_TAILSITTER,
     );
     expect(message.wings).toHaveLength(4);
     expect(message.motors).toHaveLength(4);
     expect(motorActuators).toEqual(["motor1", "motor2", "motor3", "motor4"]);
     expect(message.cg).toEqual([...XWING_TAILSITTER.cgBody]);
+    expect(message).not.toHaveProperty("fuselage");
+    expect(message).not.toHaveProperty("flaps");
+  });
+
+  test("describeAircraft carries the double-X tailsitter's fuselage, eight wings and four flaps", () => {
+    const skeleton = expectSkeleton();
+    const { message, motorActuators } = describeAircraft(
+      "x-tail-tailsitter",
+      skeleton,
+      compileExampleAircraft().model,
+    );
+    expect(message.wings).toHaveLength(8);
+    expect(motorActuators).toEqual(["motor1", "motor2", "motor3", "motor4"]);
+    expect(message.fuselage).toEqual({ nose: [0, 0, 0], tail: [-0.45, 0, 0], diameter: 0.12 });
+    expect(message.flaps?.map((f) => f.wing)).toEqual(["tail_1", "tail_2", "tail_3", "tail_4"]);
+    expect(message.flaps?.[0]?.tip_te).toEqual(skeleton.flaps?.[0]?.tipTrailingEdge);
   });
 
   test("stateMessage carries the CG velocity", () => {

@@ -1,8 +1,10 @@
 // The aircraft as Three.js objects, built from its skeleton (the aircraft message), in the toon
 // style of docs/09-art-direction.md: wings as thin outlined slabs between their four corners (the
-// pair on the top side in the accent colour, so the pilot can tell top from bottom), a body pod
-// from the nose datum back between the wing roots, and at each motor a nacelle on its thrust axis
-// with a propeller that turns with its command.
+// ones on the top side in the accent colour, so the pilot can tell top from bottom), flaps as
+// slightly thicker slabs in a deeper accent shade (shape only, they do not move yet), the
+// aircraft's fuselage (or, without one, a small pod from the nose datum back between the wing
+// roots), and at each motor a nacelle on its thrust axis with a propeller that turns with its
+// command.
 //
 // The group pivots at the CG, because that is what the state's position is; its children are the
 // body-frame points relative to the CG, mapped by `nedToThree` (src/coords.ts).
@@ -30,6 +32,8 @@ import { disposeTree, outlined } from "./toon.js";
 const PROP_RADIUS_FRACTION = 0.16;
 /** Wing slab thickness as a fraction of the mean chord. */
 const WING_THICKNESS_FRACTION = 0.08;
+/** Flap slab thickness over its wing's: proud of the wing on both sides, so the hinge shows. */
+const FLAP_THICKNESS_FACTOR = 1.6;
 /** Propeller turns per second at full command: a picture of spinning, not a measurement. */
 const PROP_TURNS_AT_FULL = 6;
 
@@ -100,22 +104,43 @@ export class AircraftView {
       );
     }
 
+    // Flaps: slabs over their wing's trailing edge, a little thicker than the wing so their
+    // outline shows the hinge line, in the flap colour.
+    for (const f of a.flaps ?? []) {
+      const corners = [f.root_le, f.root_te, f.tip_te, f.tip_le];
+      points.push(...corners.map(fromCg));
+      const owner = a.wings.find((w) => w.id === f.wing);
+      const chord = owner
+        ? (Math.hypot(...sub(owner.root_le, owner.root_te)) +
+            Math.hypot(...sub(owner.tip_le, owner.tip_te))) /
+          2
+        : Math.hypot(...sub(f.root_le, f.root_te));
+      const t = Math.max(0.004, chord * WING_THICKNESS_FRACTION) * FLAP_THICKNESS_FACTOR;
+      this.group.add(outlined(slab(corners.map(rel), t), "aircraftFlap"));
+    }
+
     let radius = Math.max(0.05, ...points.map((p) => Math.hypot(...p)));
-    // The body pod: from the nose datum back to the wings' trailing edge at the root.
-    const tail = Math.min(0, ...a.wings.map((w) => w.root_te[0]));
-    const podLength = Math.max(0.05, -tail);
-    const podRadius = Math.max(0.012, radius * 0.07);
-    const pod = new CapsuleGeometry(podRadius, Math.max(0.001, podLength - 2 * podRadius), 4, 10);
-    // A capsule stands along +y; lay it along body x (render world: nedToThree of [1, 0, 0]).
-    pod.applyQuaternion(
+    // The body: the aircraft's own fuselage if it has one, else a small pod from the nose datum
+    // back to the wings' trailing edge at the root.
+    const nose: V3 = a.fuselage ? [...a.fuselage.nose] : [0, 0, 0];
+    const tail: V3 = a.fuselage
+      ? [...a.fuselage.tail]
+      : [Math.min(0, ...a.wings.map((w) => w.root_te[0])), 0, 0];
+    const length = Math.max(0.05, Math.hypot(...sub(nose, tail)));
+    const bodyRadius = a.fuselage ? a.fuselage.diameter / 2 : Math.max(0.012, radius * 0.07);
+    const body = new CapsuleGeometry(bodyRadius, Math.max(0.001, length - 2 * bodyRadius), 6, 16);
+    // A capsule stands along +y; lay it from the tail to the nose.
+    body.applyQuaternion(
       new Quaternion().setFromUnitVectors(
         new Vector3(0, 1, 0),
-        new Vector3(...nedToThree([1, 0, 0])),
+        new Vector3(...nedToThree(sub(nose, tail))).normalize(),
       ),
     );
-    pod.translate(...rel([-podLength / 2, 0, 0]));
-    this.group.add(outlined(pod, "aircraftBody"));
-    points.push(fromCg([0, 0, 0]), fromCg([tail, 0, 0]));
+    body.translate(
+      ...rel([(nose[0] + tail[0]) / 2, (nose[1] + tail[1]) / 2, (nose[2] + tail[2]) / 2]),
+    );
+    this.group.add(outlined(body, "aircraftBody"));
+    points.push(fromCg(nose), fromCg(tail));
 
     const propRadius = radius * PROP_RADIUS_FRACTION;
     for (const m of a.motors) {

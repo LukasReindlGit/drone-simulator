@@ -1,5 +1,7 @@
-// The example aircraft (examples/x-wing-tailsitter), compiled, and where it stands on the ground:
-// what the closed-loop hover test flies (#27).
+// The example aircraft (examples/x-tail-tailsitter, the long-body double-X tailsitter of
+// docs/10-airframe-concept.md), compiled, and where it stands on the ground: what scripts/fly.sh
+// and the closed-loop hover test fly (#27, #34). The stubby X-wing (examples/x-wing-tailsitter)
+// stays loadable as a simple test aircraft.
 import { readFileSync } from "node:fs";
 import {
   type CompiledAircraft,
@@ -10,16 +12,23 @@ import {
 } from "@drone-sim/design";
 import { type InitialState, quatFromAxisAngle } from "@drone-sim/physics";
 
-const EXAMPLE_URL = new URL("../../../examples/x-wing-tailsitter/aircraft.yaml", import.meta.url);
+/** The example aircraft: directories under examples/, each named like the aircraft in it. */
+export type ExampleName = "x-tail-tailsitter" | "x-wing-tailsitter";
 
-/** Reads examples/x-wing-tailsitter/aircraft.yaml: the aircraft and its skeleton. */
-export function loadExampleAircraft(): LoadedAircraft {
-  return loadAircraft(readFileSync(EXAMPLE_URL, "utf8"));
+/** The default example: the aircraft fly.sh and the SITL tests fly. */
+export const DEFAULT_EXAMPLE: ExampleName = "x-tail-tailsitter";
+
+const exampleUrl = (name: ExampleName) =>
+  new URL(`../../../examples/${name}/aircraft.yaml`, import.meta.url);
+
+/** Reads examples/<name>/aircraft.yaml (the default example unless named): the aircraft and its skeleton. */
+export function loadExampleAircraft(name: ExampleName = DEFAULT_EXAMPLE): LoadedAircraft {
+  return loadAircraft(readFileSync(exampleUrl(name), "utf8"));
 }
 
-/** Reads and compiles examples/x-wing-tailsitter/aircraft.yaml. */
-export function compileExampleAircraft(): CompiledAircraft {
-  return compileAircraft(loadExampleAircraft());
+/** Reads and compiles examples/<name>/aircraft.yaml (the default example unless named). */
+export function compileExampleAircraft(name: ExampleName = DEFAULT_EXAMPLE): CompiledAircraft {
+  return compileAircraft(loadExampleAircraft(name));
 }
 
 /**

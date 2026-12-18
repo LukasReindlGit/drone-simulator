@@ -48,7 +48,7 @@ Read `docs/07-architecture.md` (modules, contracts, stack) and `docs/08-aerodyna
 `scripts/check.sh` is what CI runs. Run it before every merge; never weaken a test to get green.
 CI also runs `scripts/sitl-smoke.sh` (real ArduPlane SITL in Docker, `docker/sitl`); run it too when a
 change touches the SITL image, `scripts/sitl*.sh` or the firmware link. CI then runs
-`scripts/sitl-hover.sh` (closed-loop hover of the X-wing tailsitter); run it too when a change touches
+`scripts/sitl-hover.sh` (closed-loop hover of the example tailsitter); run it too when a change touches
 the firmware profile, physics, sensors, the flight loop or the hover test. CI also runs `scripts/web-e2e.sh` (the web app in a headless Chromium, docker/browser); run it too
 when a change touches `packages/web`, `packages/protocol` or the gateway. CI also runs `scripts/sitl-gamepad.sh` (mocked gamepad in the web app on SITL, with link loss); run it
 too when a change touches the pilot input in `packages/web`, the gateway's pilot handling or the

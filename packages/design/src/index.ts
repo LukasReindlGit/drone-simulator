@@ -39,6 +39,8 @@ export type {
 } from "./sim-model.js";
 export {
   expandSkeleton,
+  type Flap,
+  type Fuselage,
   type LoadedAircraft,
   loadAircraft,
   type MotorSlot,

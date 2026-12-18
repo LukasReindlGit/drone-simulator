@@ -42,12 +42,16 @@ RUN cd Xfoil/plotlib \
       BINDIR=/usr/local/bin
 
 # AVL in double precision, with its own plot library and EISPACK, as its README describes.
-RUN cd avl/plotlib \
+# The release ships precompiled .mod/.o files from another gfortran version: delete them, and build
+# the bin directory with one job (its Fortran modules depend on each other's build order).
+RUN find avl -name '*.mod' -delete \
+ && find avl -name '*.o' -delete \
+ && cd avl/plotlib \
  && make gfortranDP \
  && cd ../eispack \
  && make -f Makefile.gfortran \
  && cd ../bin \
- && make -j "${JOBS}" -f Makefile.gfortranDP avl PLTLIB="-lX11" \
+ && make -j 1 -f Makefile.gfortranDP avl PLTLIB="-lX11" \
  && install -s avl /usr/local/bin/avl
 
 FROM ${NODE}

@@ -276,6 +276,12 @@ function setBeginner(on: boolean): void {
   updateHud();
 }
 advancedToggle.addEventListener("click", () => {
+  // Switching to advanced in the air: the throttle stays at "hold height" instead of dropping to 0
+  // (beginner mode never moved the advanced throttle). On the ground it stays low, to arm.
+  if (beginner && (debug.heightM ?? 0) > 0.15) {
+    controller.holdThrottle();
+    touchUi.sticks.holdThrottle();
+  }
   setBeginner(!beginner);
   store.set(ADVANCED_KEY, beginner ? "off" : "on");
 });

@@ -114,6 +114,11 @@ export class TouchSticks {
     this.grabs.clear();
   }
 
+  /** The throttle goes to the hold position (leaving beginner mode in the air must not drop it). */
+  holdThrottle(): void {
+    this.throttle = 0.5;
+  }
+
   /** The throttle goes back to zero (a new flight on the pad). */
   resetThrottle(): void {
     this.throttle = 0;

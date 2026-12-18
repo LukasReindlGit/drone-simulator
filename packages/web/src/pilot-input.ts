@@ -209,6 +209,11 @@ export class PilotController {
     return code in OWNED_KEYS;
   }
 
+  /** The keyboard throttle goes to the hold position (leaving beginner mode in the air must not drop it). */
+  holdThrottle(): void {
+    this.throttle = THROTTLE_HOLD;
+  }
+
   /** The aircraft is back on its pad with a fresh firmware: switches off, throttle low. */
   resetSwitches(): void {
     this.setArmed(false);

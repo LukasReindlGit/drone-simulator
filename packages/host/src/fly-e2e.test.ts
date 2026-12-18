@@ -299,20 +299,39 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
         expect(d?.flapAngles).toHaveLength(4);
         note(`max flap deflection ${(((d?.maxFlapAngleRad ?? 0) * 180) / Math.PI).toFixed(1)} deg`);
         expect(d?.maxFlapAngleRad ?? 0).toBeGreaterThan(0.001);
-        // C: the side view of the flaps in flight, then the pilot's view from the ground for the
-        // next screenshot; then back to the chase.
+        // C: the side view; D then A (yaw right, then left) held there turn it, and the firmware's
+        // rudder mix deflects the flaps. The screenshot of the flaps is taken at the largest
+        // deflection the page showed. Then the pilot's view from the ground for the next
+        // screenshot, and back to the chase.
+        const largestFlap = (x: DebugInfo) => Math.max(0, ...(x.flapAngles ?? []).map(Math.abs));
+        const deg = (a: number) => ((a * 180) / Math.PI).toFixed(1);
+        let shownFlapRad = 0;
         for (const next of ["side", "pilot"]) {
           await tap("KeyC");
           await waitFor(`${next} view`, (x) => x.camera === next, 5);
-          if (next === "side" && screenshot !== undefined) {
-            await sleep(500);
-            await read();
-            note(
-              `flaps ${d?.flapAngles?.map((a) => ((a * 180) / Math.PI).toFixed(1)).join(" ")} deg`,
-            );
-            await p.screenshot({ path: screenshot.replace(/\.png$/, "-flaps.png") });
+          if (next !== "side") continue;
+          for (const key of ["KeyD", "KeyA"]) {
+            await p.keyboard.down(key);
+            try {
+              const t0 = performance.now();
+              while (performance.now() - t0 < 2000) {
+                const now = await read();
+                if (largestFlap(now) > shownFlapRad) {
+                  shownFlapRad = largestFlap(now);
+                  note(`flaps ${now.flapAngles?.map(deg).join(" ")} deg`);
+                  if (screenshot !== undefined) {
+                    await p.screenshot({ path: screenshot.replace(/\.png$/, "-flaps.png") });
+                  }
+                }
+                await sleep(50);
+              }
+            } finally {
+              await p.keyboard.up(key);
+            }
           }
         }
+        // The yaw stick moves the flaps by more than a degree (#35).
+        expect(shownFlapRad).toBeGreaterThan((1 * Math.PI) / 180);
         await sleep(500);
         if (screenshot !== undefined) {
           await p.screenshot({ path: screenshot.replace(/\.png$/, "-pilot.png") });

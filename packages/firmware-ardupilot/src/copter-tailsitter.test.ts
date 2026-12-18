@@ -318,6 +318,25 @@ describe("COPTER_TAILSITTER profile", () => {
     ).toEqual([2000, 1000, 1500, 1250, 1500, 2000]);
   });
 
+  test("rc: a lost pilot link sends throttle below THR_FS_VALUE, centred sticks, switches kept", () => {
+    const rc = COPTER_TAILSITTER.rc({
+      roll: 1,
+      pitch: -1,
+      yaw: 0.5,
+      throttle: 0.5,
+      buttons: { arm: true, mode: 1 },
+      failsafe: true,
+    });
+    expect(rc).toEqual([1500, 1500, 900, 1500, 1500, 2000]);
+    const params = COPTER_TAILSITTER.params(HEAVY);
+    expect(params.get("THR_FAILSAFE")).toBe(1);
+    expect(rc[2]).toBeLessThan(params.get("THR_FS_VALUE") as number);
+    // The throttle stick's lowest PWM (1000) is above the threshold: no failsafe from the stick.
+    expect(COPTER_TAILSITTER.rc(NEUTRAL_PILOT)[2]).toBeGreaterThan(
+      params.get("THR_FS_VALUE") as number,
+    );
+  });
+
   test("rc: sticks and mode clamped to the radio's range", () => {
     const rc = COPTER_TAILSITTER.rc({
       roll: 1.2,

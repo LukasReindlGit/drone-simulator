@@ -18,4 +18,4 @@ export {
   type Vec3,
   type WingShape,
 } from "./messages.js";
-export { NEUTRAL_PILOT, type PilotInput } from "./pilot.js";
+export { NEUTRAL_PILOT, PILOT_TIMEOUT_S, type PilotInput } from "./pilot.js";

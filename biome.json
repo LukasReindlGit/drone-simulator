@@ -8,6 +8,7 @@
       "**",
       "!**/node_modules",
       "!**/dist",
+      "!packages/web/site",
       "!**/coverage",
       "!.cache",
       "!.batch",

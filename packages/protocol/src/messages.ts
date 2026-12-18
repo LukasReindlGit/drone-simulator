@@ -1,0 +1,247 @@
+// WebSocket protocol v1 (docs/07-architecture.md section 4, "Browser transport"): one WebSocket,
+// JSON text messages, each with `"v"` (the protocol version) and `"type"`. Field names are
+// snake_case on the wire, as in the architecture's examples. Units: SI; positions and attitude
+// in the NED world, the attitude as the unit quaternion [w, x, y, z] that rotates body (FRD)
+// vectors into NED (docs/07-architecture.md section 5).
+import type { PilotInput } from "./pilot.js";
+
+export const PROTOCOL_VERSION = 1;
+
+export type Vec3 = readonly [number, number, number];
+/** Unit quaternion [w, x, y, z]. */
+export type Quat = readonly [number, number, number, number];
+
+/** The session's states (`SessionState.kind` of the host), as the browser sees them. */
+export const SESSION_STATES = [
+  "idle",
+  "starting",
+  "waiting_for_firmware",
+  "flying",
+  "crashed",
+  "failed",
+] as const;
+export type SessionStateName = (typeof SESSION_STATES)[number];
+
+/** host → browser, about 60 Hz of simulation time while flying. */
+export interface StateMessage {
+  v: typeof PROTOCOL_VERSION;
+  type: "state";
+  /** Simulation time, s. */
+  t: number;
+  /** CG position in the NED world, m. */
+  pos_ned: Vec3;
+  q_ned_frd: Quat;
+  /** Actuator commands in the order of the aircraft message's `motors`, 0..1. */
+  motors: number[];
+  /** Real-time factor (simulation seconds per wall-clock second), null before it is measured. */
+  rtf: number | null;
+}
+
+/** browser → host, about 50 Hz. `seq` grows by one per message; the host drops old ones. */
+export interface PilotMessage extends PilotInput {
+  v: typeof PROTOCOL_VERSION;
+  type: "pilot";
+  seq: number;
+}
+
+/** host → browser, on change (and to a browser that has just connected). */
+export interface SessionMessage {
+  v: typeof PROTOCOL_VERSION;
+  type: "session";
+  state: SessionStateName;
+  /** Why the session crashed or failed, for people. */
+  detail?: string;
+  /** From the firmware's MAVLink heartbeat; null while unknown. */
+  armed: boolean | null;
+  /** The firmware's flight mode name; null while unknown. */
+  mode: string | null;
+}
+
+/** One wing as its four corners in the body frame (FRD, m): leading and trailing edge, root and tip. */
+export interface WingShape {
+  id: string;
+  root_le: Vec3;
+  root_te: Vec3;
+  tip_le: Vec3;
+  tip_te: Vec3;
+}
+
+/** One motor: where it is, which way it pushes the airframe, and which way it spins. */
+export interface MotorShape {
+  id: string;
+  /** Position in the body frame (FRD), m. */
+  pos: Vec3;
+  /** Unit vector in the body frame: the direction of the thrust. */
+  axis: Vec3;
+  spin: 1 | -1;
+}
+
+/** host → browser, when the aircraft loaded changes (and to a browser that has just connected). */
+export interface AircraftMessage {
+  v: typeof PROTOCOL_VERSION;
+  type: "aircraft";
+  name: string;
+  /** The CG in the body frame (FRD, m, origin at the nose datum): what `StateMessage.pos_ned` is. */
+  cg: Vec3;
+  wings: WingShape[];
+  /** In the order of `StateMessage.motors`. */
+  motors: MotorShape[];
+}
+
+export type HostMessage = StateMessage | SessionMessage | AircraftMessage;
+export type BrowserMessage = PilotMessage;
+export type Message = HostMessage | BrowserMessage;
+
+/** A message that is not valid protocol v1. The text says what is wrong. */
+export class ProtocolError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProtocolError";
+  }
+}
+
+type Json = Record<string, unknown>;
+
+function object(value: unknown, where: string): Json {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new ProtocolError(`${where}: expected an object`);
+  }
+  return value as Json;
+}
+
+function finite(value: unknown, where: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new ProtocolError(`${where}: expected a finite number`);
+  }
+  return value;
+}
+
+function numbers(value: unknown, n: number, where: string): number[] {
+  if (!Array.isArray(value) || value.length !== n) {
+    throw new ProtocolError(`${where}: expected ${n} numbers`);
+  }
+  return value.map((x, i) => finite(x, `${where}[${i}]`));
+}
+
+const vec3 = (value: unknown, where: string): Vec3 => numbers(value, 3, where) as unknown as Vec3;
+
+function str(value: unknown, where: string): string {
+  if (typeof value !== "string") throw new ProtocolError(`${where}: expected a string`);
+  return value;
+}
+
+function list(value: unknown, where: string): unknown[] {
+  if (!Array.isArray(value)) throw new ProtocolError(`${where}: expected a list`);
+  return value;
+}
+
+/** Parses the text of one message; throws `ProtocolError` if it is not a valid v1 message. */
+export function parseMessage(text: string): Message {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new ProtocolError("not JSON");
+  }
+  const m = object(json, "message");
+  if (m.v !== PROTOCOL_VERSION) {
+    throw new ProtocolError(`unsupported protocol version ${JSON.stringify(m.v)}, expected 1`);
+  }
+  switch (m.type) {
+    case "state": {
+      const rtf = m.rtf === null ? null : finite(m.rtf, "rtf");
+      return {
+        v: PROTOCOL_VERSION,
+        type: "state",
+        t: finite(m.t, "t"),
+        pos_ned: vec3(m.pos_ned, "pos_ned"),
+        q_ned_frd: numbers(m.q_ned_frd, 4, "q_ned_frd") as unknown as Quat,
+        motors: list(m.motors, "motors").map((x, i) => finite(x, `motors[${i}]`)),
+        rtf,
+      };
+    }
+    case "pilot": {
+      const buttons = object(m.buttons, "buttons");
+      if (typeof buttons.arm !== "boolean")
+        throw new ProtocolError("buttons.arm: expected a boolean");
+      const mode = finite(buttons.mode, "buttons.mode");
+      if (!Number.isInteger(mode) || mode < 0) {
+        throw new ProtocolError("buttons.mode: expected a non-negative integer");
+      }
+      return {
+        v: PROTOCOL_VERSION,
+        type: "pilot",
+        seq: finite(m.seq, "seq"),
+        roll: finite(m.roll, "roll"),
+        pitch: finite(m.pitch, "pitch"),
+        yaw: finite(m.yaw, "yaw"),
+        throttle: finite(m.throttle, "throttle"),
+        buttons: { arm: buttons.arm, mode },
+      };
+    }
+    case "session": {
+      const state = m.state;
+      if (!SESSION_STATES.includes(state as SessionStateName)) {
+        throw new ProtocolError(`state: unknown session state ${JSON.stringify(state)}`);
+      }
+      if (m.armed !== null && typeof m.armed !== "boolean") {
+        throw new ProtocolError("armed: expected a boolean or null");
+      }
+      if (m.mode !== null && typeof m.mode !== "string") {
+        throw new ProtocolError("mode: expected a string or null");
+      }
+      return {
+        v: PROTOCOL_VERSION,
+        type: "session",
+        state: state as SessionStateName,
+        ...(m.detail === undefined ? {} : { detail: str(m.detail, "detail") }),
+        armed: m.armed,
+        mode: m.mode,
+      };
+    }
+    case "aircraft": {
+      return {
+        v: PROTOCOL_VERSION,
+        type: "aircraft",
+        name: str(m.name, "name"),
+        cg: vec3(m.cg, "cg"),
+        wings: list(m.wings, "wings").map((w, i): WingShape => {
+          const o = object(w, `wings[${i}]`);
+          return {
+            id: str(o.id, `wings[${i}].id`),
+            root_le: vec3(o.root_le, `wings[${i}].root_le`),
+            root_te: vec3(o.root_te, `wings[${i}].root_te`),
+            tip_le: vec3(o.tip_le, `wings[${i}].tip_le`),
+            tip_te: vec3(o.tip_te, `wings[${i}].tip_te`),
+          };
+        }),
+        motors: list(m.motors, "motors").map((x, i): MotorShape => {
+          const o = object(x, `motors[${i}]`);
+          if (o.spin !== 1 && o.spin !== -1) {
+            throw new ProtocolError(`motors[${i}].spin: expected 1 or -1`);
+          }
+          return {
+            id: str(o.id, `motors[${i}].id`),
+            pos: vec3(o.pos, `motors[${i}].pos`),
+            axis: vec3(o.axis, `motors[${i}].axis`),
+            spin: o.spin,
+          };
+        }),
+      };
+    }
+    default:
+      throw new ProtocolError(`unknown message type ${JSON.stringify(m.type)}`);
+  }
+}
+
+/** The text of one message. Throws `ProtocolError` for a value JSON cannot carry (NaN, ∞). */
+export function encodeMessage(message: Message): string {
+  // JSON turns NaN and ∞ into null: refuse them here, where the cause is known.
+  const text = JSON.stringify(message, (key, value: unknown) => {
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      throw new ProtocolError(`${key || "message"}: non-finite number`);
+    }
+    return value;
+  });
+  return text;
+}

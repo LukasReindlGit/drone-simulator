@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   type CompiledAircraft,
   compileAircraft,
+  type LoadedAircraft,
   loadAircraft,
   type SimModel,
 } from "@drone-sim/design";
@@ -11,9 +12,14 @@ import { type InitialState, quatFromAxisAngle } from "@drone-sim/physics";
 
 const EXAMPLE_URL = new URL("../../../examples/x-wing-tailsitter/aircraft.yaml", import.meta.url);
 
+/** Reads examples/x-wing-tailsitter/aircraft.yaml: the aircraft and its skeleton. */
+export function loadExampleAircraft(): LoadedAircraft {
+  return loadAircraft(readFileSync(EXAMPLE_URL, "utf8"));
+}
+
 /** Reads and compiles examples/x-wing-tailsitter/aircraft.yaml. */
 export function compileExampleAircraft(): CompiledAircraft {
-  return compileAircraft(loadAircraft(readFileSync(EXAMPLE_URL, "utf8")));
+  return compileAircraft(loadExampleAircraft());
 }
 
 /**

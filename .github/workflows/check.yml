@@ -17,6 +17,16 @@ jobs:
       # Same script as locally: install, lint, typecheck and tests in the pinned Node image.
       - run: scripts/check.sh
 
+  web-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Builds the web app and opens it in a headless Chromium while the session flies (#10).
+      - run: scripts/web-e2e.sh
+
   sitl-smoke:
     runs-on: ubuntu-latest
     # Compiles ArduPlane SITL from source with two jobs, then runs the JSON-backend smoke test.

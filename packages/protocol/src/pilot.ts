@@ -21,7 +21,17 @@ export interface PilotInput {
      */
     mode: number;
   };
+  /**
+   * Set by the host, never sent by a browser: the pilot link is lost (no pilot message for
+   * `PILOT_TIMEOUT_S`). The firmware profile then sends what a receiver in failsafe sends; the
+   * other fields keep their last values (the arm switch too: a lost link must not disarm in the
+   * air, ArduPilot's own failsafe decides what happens).
+   */
+  failsafe?: boolean;
 }
+
+/** No pilot message for this long counts as a lost pilot link, s (docs/07-architecture.md section 8). */
+export const PILOT_TIMEOUT_S = 0.5;
 
 /** Sticks centred, throttle low, disarmed, mode switch in its first position. */
 export const NEUTRAL_PILOT: PilotInput = {

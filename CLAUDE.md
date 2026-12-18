@@ -50,7 +50,9 @@ CI also runs `scripts/sitl-smoke.sh` (real ArduPlane SITL in Docker, `docker/sit
 change touches the SITL image, `scripts/sitl*.sh` or the firmware link. CI then runs
 `scripts/sitl-hover.sh` (closed-loop hover of the X-wing tailsitter); run it too when a change touches
 the firmware profile, physics, sensors, the flight loop or the hover test. CI also runs `scripts/web-e2e.sh` (the web app in a headless Chromium, docker/browser); run it too
-when a change touches `packages/web`, `packages/protocol` or the gateway. CI last runs
+when a change touches `packages/web`, `packages/protocol` or the gateway. CI also runs `scripts/sitl-gamepad.sh` (mocked gamepad in the web app on SITL, with link loss); run it
+too when a change touches the pilot input in `packages/web`, the gateway's pilot handling or the
+profile's `rc`/failsafe parameters. CI last runs
 `scripts/sitl-session.sh` (the session on SITL, with SITL killed mid-flight); run it too when a change
 touches the session (`packages/host/src/session*.ts`, `sitl-launcher.ts`) or the MAVLink client.
 

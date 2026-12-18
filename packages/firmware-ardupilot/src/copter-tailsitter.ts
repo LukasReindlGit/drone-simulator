@@ -110,6 +110,14 @@ export function checkQuadXTailsitter(model: SimModel): void {
   }
 }
 
+/**
+ * The throttle channel's threshold below which ArduPilot declares a throttle failsafe (THR_FS_VALUE,
+ * its default 950 µs, written out), and what the profile sends when the pilot link is lost: 900 µs,
+ * the "below range" value receivers send in failsafe.
+ */
+const THROTTLE_FAILSAFE_VALUE_US = 950;
+const FAILSAFE_THROTTLE_PWM = 900;
+
 /** Stick -1..1 → PWM, centre 1500 µs, ±500 µs. Clamped: a gamepad may overshoot slightly. */
 function stickPwm(x: number): number {
   return Math.round(1500 + 500 * Math.min(1, Math.max(-1, x)));
@@ -448,6 +456,12 @@ function tailsitterParams(model: SimModel): [string, number][] {
       [`RC${ch}_MAX`, 2000],
       [`RC${ch}_TRIM`, ch === RC_CHANNEL.throttle ? 1000 : 1500],
     ]),
+    // Throttle failsafe on (THR_FAILSAFE 1): the throttle channel below THR_FS_VALUE is a lost
+    // link (the profile's `rc` sends it for `PilotInput.failsafe`). Observed on Plane-4.7.3 SITL
+    // (packages/host/src/gamepad-sitl.test.ts): "RC Short Failsafe: switched to QLand" from both
+    // QHOVER and QLOITER, then it lands and disarms.
+    ["THR_FAILSAFE", 1],
+    ["THR_FS_VALUE", THROTTLE_FAILSAFE_VALUE_US],
     // Flight modes on RC5; FLTMODE2, 3 and 5 repeat their neighbours so an in-between PWM
     // still selects a sensible mode.
     ["FLTMODE_CH", RC_CHANNEL.mode],
@@ -492,10 +506,14 @@ export const COPTER_TAILSITTER: FirmwareProfile = {
     const mode =
       MODE_SWITCH[Math.min(MODE_SWITCH.length - 1, Math.max(0, Math.round(p.buttons.mode)))];
     const ch: number[] = [];
-    ch[RC_CHANNEL.roll - 1] = stickPwm(p.roll);
-    ch[RC_CHANNEL.pitch - 1] = stickPwm(p.pitch);
-    ch[RC_CHANNEL.throttle - 1] = stickPwm(2 * p.throttle - 1);
-    ch[RC_CHANNEL.yaw - 1] = stickPwm(p.yaw);
+    // Lost pilot link: a receiver in failsafe drives the throttle channel below the failsafe
+    // threshold (THR_FS_VALUE) and the firmware's own throttle failsafe takes over. The other
+    // sticks centre, the switches keep their position (a disarm here would drop the aircraft).
+    const lost = p.failsafe === true;
+    ch[RC_CHANNEL.throttle - 1] = lost ? FAILSAFE_THROTTLE_PWM : stickPwm(2 * p.throttle - 1);
+    ch[RC_CHANNEL.roll - 1] = stickPwm(lost ? 0 : p.roll);
+    ch[RC_CHANNEL.pitch - 1] = stickPwm(lost ? 0 : p.pitch);
+    ch[RC_CHANNEL.yaw - 1] = stickPwm(lost ? 0 : p.yaw);
     ch[RC_CHANNEL.mode - 1] = mode?.pwmUs ?? 1000;
     ch[RC_CHANNEL.arm - 1] = p.buttons.arm ? 2000 : 1000;
     return ch;

@@ -15,6 +15,7 @@ import {
   encodeMessage,
   type HostMessage,
   NEUTRAL_PILOT,
+  PILOT_TIMEOUT_S,
   type PilotInput,
   PROTOCOL_VERSION,
   parseMessage,
@@ -124,6 +125,8 @@ export interface GatewayOptions {
   realTimeFactor?: () => number | undefined;
   /** A message from a browser was not valid protocol v1. It is dropped. */
   onProtocolError?: (error: Error) => void;
+  /** Wall-clock time in ms; the pilot timeout counts in it. Default `performance.now`. Tests inject one. */
+  now?: () => number;
 }
 
 export class Gateway {
@@ -135,6 +138,8 @@ export class Gateway {
   private lastSentT: number | undefined;
   private pilot: PilotInput = NEUTRAL_PILOT;
   private lastPilotSeq = Number.NEGATIVE_INFINITY;
+  /** When (`now()`) the newest pilot message arrived; undefined before any. */
+  private pilotAtMs: number | undefined;
 
   constructor(private readonly o: GatewayOptions) {
     this.server = createServer((req, res) => this.serveFile(req.url ?? "/", res));
@@ -147,10 +152,24 @@ export class Gateway {
     });
   }
 
-  /** The pilot input of the browser, latest first; neutral until one arrives. */
+  /**
+   * The pilot input of the browser; neutral until the first message. When no message has arrived
+   * for `PILOT_TIMEOUT_S` of wall-clock time (browser closed, gamepad unplugged, network gone) the
+   * last input comes back with `failsafe` set: the firmware profile turns that into failsafe RC
+   * and ArduPilot's own failsafe decides what happens (docs/07-architecture.md section 8).
+   * Wall-clock, not simulation time: a vanished browser is a real-time event, also in free-run.
+   */
   readonly pilotSource = {
-    latest: (_simTimeS: number): PilotInput => this.pilot,
+    latest: (_simTimeS: number): PilotInput => {
+      if (this.pilotAtMs === undefined) return this.pilot;
+      const silentS = (this.nowMs() - this.pilotAtMs) / 1000;
+      return silentS >= PILOT_TIMEOUT_S ? { ...this.pilot, failsafe: true } : this.pilot;
+    },
   };
+
+  private nowMs(): number {
+    return (this.o.now ?? (() => performance.now()))();
+  }
 
   /** Number of connected browsers. */
   get clients(): number {
@@ -225,6 +244,7 @@ export class Gateway {
         if (m.seq <= lastSeq) return;
         lastSeq = m.seq;
         this.lastPilotSeq = m.seq;
+        this.pilotAtMs = this.nowMs();
         this.pilot = {
           roll: m.roll,
           pitch: m.pitch,

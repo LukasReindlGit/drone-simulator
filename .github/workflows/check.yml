@@ -43,3 +43,6 @@ jobs:
       # The session on the same image: hover, then SITL is killed mid-flight; expects
       # failed(sitl_exited), the physics frozen and a complete flight log (#9).
       - run: scripts/sitl-session.sh
+      # A mocked gamepad flies the web app on the same image, then the pilot link is lost and the
+      # firmware's own failsafe lands the aircraft (#11).
+      - run: scripts/sitl-gamepad.sh

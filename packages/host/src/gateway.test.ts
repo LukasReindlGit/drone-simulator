@@ -220,6 +220,45 @@ describe("Gateway: protocol v1", () => {
     expect(errors[0]).toBe("not JSON");
     expect(errors[1]).toContain('may not send "session"');
   });
+
+  test("no pilot message for 0.5 s: the last input comes back with failsafe set", async () => {
+    let nowMs = 1000;
+    const { gateway, url } = await start({ now: () => nowMs });
+    // No browser has spoken yet: neutral, not a lost link.
+    nowMs += 10_000;
+    expect(gateway.pilotSource.latest(0)).toEqual(NEUTRAL_PILOT);
+    const { ws } = await connect(url);
+    ws.send(pilotMessage(1, 0.6));
+    await until(() => gateway.pilotSeq === 1);
+    nowMs += 499;
+    expect(gateway.pilotSource.latest(0).failsafe).toBeUndefined();
+    nowMs += 1;
+    expect(gateway.pilotSource.latest(0)).toEqual({
+      roll: 0,
+      pitch: 0,
+      yaw: 0,
+      throttle: 0.6,
+      buttons: { arm: true, mode: 1 },
+      failsafe: true,
+    });
+    // The browser comes back: flying again.
+    ws.send(pilotMessage(2, 0.7));
+    await until(() => gateway.pilotSeq === 2);
+    expect(gateway.pilotSource.latest(0).failsafe).toBeUndefined();
+    expect(gateway.pilotSource.latest(0).throttle).toBe(0.7);
+  });
+
+  test("a disconnected browser goes to failsafe after 0.5 s", async () => {
+    let nowMs = 0;
+    const { gateway, url } = await start({ now: () => nowMs });
+    const { ws } = await connect(url);
+    ws.send(pilotMessage(1, 0.5));
+    await until(() => gateway.pilotSeq === 1);
+    ws.close();
+    await until(() => gateway.clients === 0);
+    nowMs += 600;
+    expect(gateway.pilotSource.latest(0).failsafe).toBe(true);
+  });
 });
 
 describe("messages from the session", () => {

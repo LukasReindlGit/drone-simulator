@@ -12,6 +12,15 @@
       #hud dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 2px 12px; }
       #hud dt { color: #8b9bab; }
       #hud dd { margin: 0; text-align: right; }
+      #pilot { position: fixed; top: 12px; right: 12px; padding: 8px 12px; background: rgba(10, 16, 22, 0.75); border-radius: 6px; max-width: 340px; }
+      #pilot h2 { margin: 0 0 4px; font-size: 13px; color: #8b9bab; font-weight: 600; }
+      #pilot .row { display: flex; gap: 6px; margin: 4px 0; flex-wrap: wrap; }
+      #pilot button { font: inherit; color: inherit; background: #243241; border: 1px solid #3a4b5e; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+      #pilot button[data-active="true"] { background: #2d6a4f; border-color: #6fcf97; }
+      #pilot #pilot-sticks { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre; }
+      #pilot table { border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+      #pilot td { padding: 1px 8px 1px 0; }
+      #pilot td:first-child { color: #8b9bab; }
       body[data-session="flying"] #hud-session { color: #6fcf97; }
       body[data-session="crashed"] #hud-session, body[data-session="failed"] #hud-session { color: #eb5757; }
     </style>
@@ -27,6 +36,20 @@
         <dt>Sim time</dt><dd id="hud-time"></dd>
         <dt>Real-time factor</dt><dd id="hud-rtf"></dd>
       </dl>
+    </div>
+    <div id="pilot">
+      <h2>Pilot: <span id="pilot-source">keyboard</span></h2>
+      <div id="pilot-sticks"></div>
+      <div class="row">
+        <button id="pilot-arm" type="button">Arm</button>
+        <button id="pilot-disarm" type="button">Disarm</button>
+      </div>
+      <div class="row" id="pilot-modes">
+        <button type="button" data-mode="0">QHOVER</button>
+        <button type="button" data-mode="1">QLOITER</button>
+        <button type="button" data-mode="2">QLAND</button>
+      </div>
+      <table><tbody id="pilot-mapping"></tbody></table>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

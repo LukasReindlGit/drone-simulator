@@ -36,8 +36,17 @@ export interface AeroReference {
   spanM: number;
 }
 
+/** A round body along body x, as `Fuselage` of the skeleton. */
+export interface AeroBody {
+  noseBody: Vec3;
+  tailBody: Vec3;
+  diameterM: number;
+}
+
 export interface AeroGeometry {
   panels: readonly AeroPanel[];
+  /** Left out for skeletons without a fuselage of their own. */
+  body?: AeroBody;
   reference: AeroReference;
 }
 
@@ -94,7 +103,8 @@ function panelFromWing(w: Wing, component: string, airfoil: string): AeroPanel {
  * S = the exposed area of all main panels; c = their area-weighted mean aerodynamic chord; b = twice
  * the largest distance of a main panel's tip from the centreline; the reference point is on the
  * centreline at the quarter point of that chord, at the area-weighted x of the panels' MAC leading
- * edges. It depends only on the skeleton, so moving the CG never changes it.
+ * edges. It depends only on the skeleton, so moving the CG never changes it. The skeleton's fuselage,
+ * if it has one, becomes the body.
  */
 export function aeroGeometry(skeleton: Skeleton, airfoil = PLACEHOLDER_AIRFOIL): AeroGeometry {
   const panels = skeleton.wings.map((w) =>
@@ -115,8 +125,10 @@ export function aeroGeometry(skeleton: Skeleton, airfoil = PLACEHOLDER_AIRFOIL):
     halfSpan = Math.max(halfSpan, Math.hypot(p.tipLeadingEdge[1], p.tipLeadingEdge[2]));
   }
   const chordM = chordArea / area;
+  const f = skeleton.fuselage;
   return {
     panels,
+    ...(f && { body: { noseBody: f.noseBody, tailBody: f.tailBody, diameterM: f.diameterM } }),
     reference: {
       pointBody: [xArea / area - chordM / 4, 0, 0],
       areaM2: area,

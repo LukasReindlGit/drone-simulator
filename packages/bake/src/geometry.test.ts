@@ -79,4 +79,10 @@ describe("aeroGeometry of the x-tail example", () => {
     expect(g.reference.pointBody[1]).toBe(0);
     expect(g.reference.pointBody[2]).toBe(0);
   });
+
+  test("the fuselage becomes the body: 0.45 m from the nose datum, 0.12 m across", () => {
+    expect(g.body?.noseBody).toEqual([0, 0, 0]);
+    expect(g.body?.tailBody[0]).toBeCloseTo(-0.45, 12);
+    expect(g.body?.diameterM).toBe(0.12);
+  });
 });

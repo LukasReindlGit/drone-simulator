@@ -136,11 +136,14 @@ and has unit tests against hand calculations):
 **What the bake shows for the example** (see the plots): about the reference point, C_m rises with α
 (+0.016 per degree at 15 m/s, C_Lα 0.058 per degree). The neutral point is about 0.27·c̄ ahead of
 the reference point. The body's nose force is the main cause, and the tail X is small and sits in
-the main X's downwash. By the X's symmetry, C_n falls with β the same way. The example's CG
-(x = -0.255 m as compiled from its aircraft file; the neutral point is near x = -0.194 m) is behind
-that neutral point, so in wing-borne flight the example is statically unstable
-in pitch and yaw. That is a property of the example design under this model, not something the
-bake tunes.
+the main X's downwash. By the X's symmetry, C_n falls with β the same way. The neutral point moves
+aft with the Reynolds number: x ≈ -0.194 m at 15 m/s, -0.205 m at 20 and 25 m/s (`neutralPointX`,
+"Plane flight" below). The example's CG was at x = -0.259 m, 5 to 6 cm behind it, and the aircraft
+departed in pitch within seconds of reaching plane flight (#36). Since #36 its battery, flight
+controller and electronics sit in the front of the fuselage and the CG is at x = -0.220 m: still
+1.4 cm behind the neutral point at the airspeeds it flies (static margin -15 % of c̄), statically
+unstable in pitch and yaw, but within what the firmware holds. That is a property of the example
+design under this model, not something the bake tunes; the compiler warns about it.
 
 **Not in the quick bake:** the flaps (they join as one more table axis with the control surfaces
 issue); the propellers and their wash (see below); cambered or other airfoils (the aircraft file has
@@ -196,7 +199,11 @@ Named approximations of the flight model, besides those of the bake:
 - The slipstream has the shape of a hovering propeller's whatever the thrust and airspeed, stays
   on the thrust axis (a cross flow does not bend it), and its velocity on the axis holds across it.
   In descent through its own wake (vortex ring state) momentum theory does not hold.
-- The thrust itself does not change with the airspeed: the propeller data are static tests.
+- The propellers' thrust falls with the inflow along their axes (momentum theory, "Plane flight"
+  below, since #36), but the prop wash over the wings and the flaps (`aero.ts`, `flap.ts`) is
+  still worked out from the **static** thrust at the same command: a named approximation, which
+  over-states the wash in fast forward flight. For the example it only touches the tail arms and
+  their flaps behind the motors.
 - No wind; the tables have no rate derivatives, so rotation enters only through the velocity of the
   reference point and of each washed area.
 - ISA sea-level air density, 1.225 kg/m³ (`Environment.airDensityKgPerM3`).
@@ -240,6 +247,99 @@ free area; the servo has no load, no acceleration and no dead band, draws no cur
 flight battery, and its new position holds over each physics step. With the flaps at neutral the
 force is exactly zero, so the hover and every flight without flap commands are unchanged
 (`flap.test.ts`).
+
+### Plane flight ([#36](https://github.com/LukasReindlGit/drone-simulator/issues/36))
+
+The example tips over from hover into level flight on its wings, flies, tips back up and lands, on
+unmodified ArduPlane SITL (`scripts/sitl-transition.sh`). What the tables say about plane flight,
+and the firmware parameters that come from them:
+
+1. *Neutral point* (`neutralPointX`, `packages/design/src/aero-analysis.ts`). With the moments
+   shifted to a CG at x, C_m,cg = C_m,ref + C_L·(x_ref − x)/c̄, so the pitching moment stops
+   changing with the lift at x_np = x_ref + c̄·(dC_m/dα)/(dC_L/dα) (the stick-fixed neutral point,
+   Nelson, *Flight Stability and Automatic Control*, ch. 2), with the slopes by central differences
+   at α = 0, β = 0. The static margin is K_n = (x_cg − x_np)/c̄, positive with the CG ahead.
+   For the example's quick bake: x_np = -0.039, -0.173, -0.194, -0.205, -0.206 m at 5, 10, 15, 20
+   and 25 m/s (the slow ones are distorted by the laminar bubble of the sections' polars at low
+   Reynolds numbers, where C_L barely rises at 2°).
+2. *Design warning* `cg-behind-neutral-point`: the CG behind the neutral point at any baked
+   airspeed from the stall speed up (`smallestStaticMargin`). The example gets it: "the CG
+   (x -0.220 m) is 1.4 cm behind the neutral point (x -0.205 m at 20 m/s), static margin -15 % of
+   the mean chord".
+3. *Stall speed* (`stallSpeedMps`): V_s = √(2W/(ρ·S·C_L,max)) (Anderson, *Introduction to
+   Flight*, ch. 6), with C_L,max the largest C_L at β = 0 from 0 to 90° at each baked airspeed,
+   linear between them, solved by fixed-point iteration because C_L,max depends on V. Example:
+   C_L,max 0.85 at 15 m/s and 0.89 at 20 m/s, W = 9.98 N, S = 0.0722 m²: **V_s = 16.2 m/s**.
+4. *Level flight* (`levelFlight`, `packages/firmware-ardupilot/src/fixed-wing.ts`): with the thrust
+   along the body axis, T·cos α = D and L + T·sin α = W (Anderson, *Aircraft Performance and
+   Design*, ch. 4), solved for α by bisection. Named approximations: the tables have the flaps at
+   neutral, so the flap deflection that trims the pitching moment and its drag are left out.
+5. *Propellers in axial flow* (`thrustInAxialFlowN`, `packages/physics/src/forces.ts`): an ideal
+   actuator disc (Leishman, *Principles of Helicopter Aerodynamics*, ch. 2) at the power it
+   absorbs statically at the same command, P₀ = T₀·√(T₀/(2ρA)), so T solves T·(V + vᵢ(T)) = P₀.
+   The thrust falls as the aircraft speeds up along its axis; the physics flies the same model.
+   Named approximation: the same power at every inflow, no edgewise flow. Before #36 the static
+   thrust held at every airspeed: even at the lowest motor command the aircraft had more thrust
+   than drag, ran past 50 m/s and TECS drove the collective to the floor, which took away the
+   motors' differential control.
+6. *Fixed-wing parameters* (`fixedWing`, written by the profile only for a model with tables):
+   - `AIRSPEED_MIN` = ⌈1.2·V_s⌉ = **20 m/s** ("20% higher than level flight stall speed", the
+     parameter's own description in Plane-4.7.3).
+   - `AIRSPEED_MAX` = ⌈1.5·AIRSPEED_MIN⌉ = **30 m/s** ("at least 50% above AIRSPEED_MIN",
+     same source), checked to be below the level speed at full throttle (67 m/s with the
+     momentum-theory thrust).
+   - `AIRSPEED_CRUISE` = the speed of maximum L/D, where level flight needs the least thrust, the
+     longest range of a propeller aircraft (Breguet; Anderson, *Aircraft Performance and Design*,
+     ch. 5), kept within MIN..MAX and rounded: 23.6 → **24 m/s** (α 7.7°, D = 1.71 N).
+   - `TRIM_THROTTLE`: in a tailsitter's plane modes ArduPlane hands its throttle to the copter
+     motors as a thrust demand (`QuadPlane::hold_stabilize`), which the motor model turns into a
+     command. The four rotors give T = D/cos α = 1.72 N at 24 m/s at command 0.237, which the
+     profile's motor model (SPIN_MIN 0.091, THST_EXPO 0.65) maps to a thrust demand of 0.08:
+     **8 %**.
+   - `ARSPD_USE 1` (TECS flies on SITL's simulated airspeed sensor) and `Q_TAILSIT_RAT_FW 50`
+     (the declared default, written out because an unset value is replaced by
+     Q_TAILSIT_ANGLE / (Q_TRANSITION_MS/2) = 18 °/s, a slow tip-over that sinks the aircraft).
+
+**Tuning steps, in the order they were taken** (every flight free-run on real SITL):
+
+1. CRUISE on FLTMODE2 with `Q_TAILSIT_ENABLE 2`: the firmware's tailsitter logic tips the aircraft
+   over ("Transition FW done") and back up ("Transition VTOL done") reliably from the first run.
+   The copter rate controller keeps flying in the plane modes, on motors and flaps.
+2. Hand-set airspeeds (18/21/25 and 22/26/30 m/s) and TRIM_THROTTLE 10 on the example as it was
+   (CG x = -0.259 m): every run departed in pitch 2–3 s into plane flight, then in yaw, and
+   crashed, with the flaps at their ±25° stops and the motor pairs at their limits. The bake
+   explained it: the aero pitch-up moment at 20 m/s and α = 10° about that CG (+0.42 N·m) used up
+   nearly all the flap authority (about 0.52 N·m), and the divergence time was about 45 ms.
+3. The propellers' thrust in axial flow (item 5 above). Necessary, not sufficient: the departure
+   stayed.
+4. The CG moved forward in experiments: at -0.240 m it flew but used 21° of the 25° flap travel;
+   at -0.220 and -0.198 m it flew with 5–6°, at -0.177 m (ahead of the neutral point) with 18°
+   (one run each, #36, issue comment). The owner chose to move the mass
+   layout: battery to the nose, the flight controller and the "ESC, receiver, wiring" box right
+   behind it (`examples/x-tail-tailsitter/aircraft.yaml`), CG -0.220 m. Pitch inertia grew from
+   0.0144 to 0.0196 kg·m², and the profile's rate gains for the copter roll and pitch axes with it.
+5. The airspeeds and the trim throttle derived from the tables (item 6) instead of set by hand.
+
+**Seen in flight** (`scripts/sitl-transition.sh`, quick bake, the parameter file above; per
+phase, as the test prints it, from the first of two consecutive runs; the second agreed to within
+0.1 m and 0.1 m/s, and in pitch and bank to within 0.5°; α at the start of the tip-over, at almost
+no airspeed, reached 87° instead of 83°):
+
+| phase | duration s | height m | airspeed m/s | pitch ° | bank ° | α ° |
+|---|---|---|---|---|---|---|
+| hover at 40 m | 5.0 | 40.0 .. 40.4 | 0.1 .. 0.9 | 89.8 .. 89.9 | -0.1 | (no flow) |
+| tip-over (CRUISE until the nose is 60° from up) | 2.1 | 40.4 .. 41.5 | 0.1 .. 12.2 | 30 .. 90 | -0.3 .. -0.1 | 14 .. 83 |
+| settling at cruise speed | 5.0 | 38.2 .. 43.3 | 12.3 .. 28.4 | -0.8 .. 29.9 | -0.8 .. -0.1 | -0.9 .. 14.0 |
+| straight and level | 20.0 | 38.1 .. 39.4 | 25.8 .. 28.4 | 4.6 .. 6.3 | -0.5 .. 0.1 | 5.1 .. 6.2 |
+| tip back (QHOVER until 20° from up) | 2.2 | 39.4 .. 52.3 | 18.3 .. 26.4 | 6 .. 70 | -0.1 .. 0.0 | 6 .. 26 |
+| hover again | 5.0 | 52.4 .. 63.9 | 1.8 .. 18.3 | 70 .. 90 | -0.2 .. -0.1 | |
+| QLAND to touchdown, disarmed | 52.5 | 0 .. 61.6 | 0 .. 1.8 | 86 .. 90 | -0.2 .. 0.2 | |
+
+The flaps moved at most 5.4°; in level flight the motors' differential (0.21 / 0.30 command on the
+two pairs) holds the unstable pitch more than the flaps do. The tip back up is a zoom climb of
+about 24 m as the speed bleeds off. In level flight the aircraft settles at 26 m/s, faster than
+AIRSPEED_CRUISE 24 m/s; why was not investigated (SITL's airspeed sensor, its density at the
+584 m home altitude against the physics' sea-level air, and TECS's own trim are candidates).
 
 "Real" here means computed from the real geometry with established solvers. At this size, stall and transition remain the least trustworthy region even with CFD, so the comparison against a printed aircraft still matters.
 

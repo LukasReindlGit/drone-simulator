@@ -18,6 +18,8 @@ if [ $# -eq 0 ]; then
   DRONE_SIM_NODE_IMAGE="$tag" DRONE_SIM_NODE_ENV='DRONE_SIM_AERO=1' scripts/node.sh sh -c '
     set -e
     pnpm install --frozen-lockfile
+    # tsc first, because the packages import the build output of each other (a clean checkout has none).
+    pnpm exec tsc --build
     pnpm exec vitest run packages/bake/src/quick-solvers.test.ts
   '
 else

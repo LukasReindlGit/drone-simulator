@@ -90,6 +90,7 @@ interface DebugInfo {
   lastVelNed?: [number, number, number];
   heightM?: number;
   aircraft?: string;
+  aero?: { level: string; stale: boolean; solver?: string };
   session?: SessionMessage;
   throttle?: number;
   camera: string;
@@ -221,6 +222,10 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
           (x) => x.aircraft !== undefined && x.session?.state === "flying",
           120,
         );
+        // fly.sh baked the example first (#15): the host flies that bake, and the page says so.
+        const shown = (await p.evaluate("window.__droneSim")) as DebugInfo;
+        expect(shown.aero).toMatchObject({ level: "quick", stale: false });
+        expect(await p.locator("#hud-aero").textContent()).toBe("quick bake");
         if (passwordFile !== undefined) {
           // A second browser logs in while this one is open (#32: one shared password, so a new
           // login is the owner and takes over): the second one flies, this one is told it was

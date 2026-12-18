@@ -13,7 +13,7 @@ scripts/fly.sh                 # then open http://127.0.0.1:8765/
 scripts/fly.sh --port 9000     # another port
 ```
 
-The first start compiles ArduPilot into a Docker image, which takes 10 to 20 minutes; later starts take about a minute. The page is served on `127.0.0.1` only. `Ctrl-C` stops everything. To reach it from a phone over the internet, see [remote mode](#flying-from-a-phone-over-the-internet).
+The first start compiles ArduPilot into a Docker image, which takes 10 to 20 minutes; later starts take about a minute. It also bakes the example's aerodynamics with XFOIL and AVL (a few minutes to build their image the first time, about 20 s per bake, and nothing when the aircraft has not changed); the HUD shows which bake is flown. The page is served on `127.0.0.1` only. `Ctrl-C` stops everything. To reach it from a phone over the internet, see [remote mode](#flying-from-a-phone-over-the-internet).
 
 **On a server.** The page is not reachable from the network. Forward the port over SSH from your own computer, then open `http://127.0.0.1:8765/` there:
 
@@ -130,7 +130,7 @@ scripts/check.sh packages/physics   # the same, but only the tests matching a se
 scripts/node.sh pnpm format         # format all files with Biome
 scripts/node.sh pnpm <command>      # any other pnpm command
 scripts/sitl-smoke.sh               # build the pinned ArduPlane SITL image and smoke-test it (CI job)
-scripts/sitl-hover.sh               # closed-loop hover of the example tailsitter on real SITL (CI job)
+scripts/sitl-hover.sh               # closed-loop hover of the example tailsitter, with its aero bake, on real SITL (CI job)
 scripts/sitl-session.sh             # the session on real SITL, SITL killed mid-flight (CI job)
 scripts/fly-e2e.sh                  # fly.sh flown with key events in a headless browser (CI job)
 scripts/fly-e2e.sh --remote         # the same in remote mode: login, one pilot, logout (CI job)

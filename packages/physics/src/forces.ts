@@ -1,6 +1,6 @@
 // Force sources. Each one turns the body state and the actuator commands into a force (NED, on the
 // CG) and a moment (FRD, about the CG). The list is internal to `physics`
-// (docs/07-architecture.md section 3); aero joins it in #15.
+// (docs/07-architecture.md section 3); the aero source (#15) is in aero.ts.
 import type { ContactPoint, Rotor, Vec3 } from "@drone-sim/design";
 import { interpolate } from "./curve.js";
 import { add, cross, type Quat, rotate, rotateInverse, scale, sub, ZERO3 } from "./math.js";
@@ -12,14 +12,25 @@ import { add, cross, type Quat, rotate, rotateInverse, scale, sub, ZERO3 } from 
 export const STANDARD_GRAVITY_MPS2 = 9.80665;
 
 /**
+ * Air density of the ISA at sea level, kg/m³ (ISO 2533:1975), the density the quick bake assumes
+ * for its Reynolds numbers too.
+ */
+export const ISA_SEA_LEVEL_DENSITY_KG_M3 = 1.225;
+
+/**
  * What the world is like during a step. The ground is the flat plane NED down = 0 (the level of
- * the spawn point's ground).
+ * the spawn point's ground). The air is still (no wind yet).
  */
 export interface Environment {
   gravityMps2: number;
+  /** For the aerodynamic forces and the prop wash (#15), kg/m³. */
+  airDensityKgPerM3: number;
 }
 
-export const STANDARD_ENVIRONMENT: Environment = { gravityMps2: STANDARD_GRAVITY_MPS2 };
+export const STANDARD_ENVIRONMENT: Environment = {
+  gravityMps2: STANDARD_GRAVITY_MPS2,
+  airDensityKgPerM3: ISA_SEA_LEVEL_DENSITY_KG_M3,
+};
 
 /** The kinematic state the force sources see. Position and velocity are those of the CG. */
 export interface BodyState {
@@ -66,8 +77,9 @@ export function gravity(massKg: number): ForceSource {
  * - The airframe feels the reaction to the motor torque, which in steady state equals the drag
  *   torque on the propeller (Newton's third law): M = -spin·Q·a.
  * Named approximations: static (zero inflow) thrust and torque, valid for hover; instant motor
- * response (no spin-up lag); no gyroscopic moment of the spinning propeller. The propeller model
- * with inflow comes with prop wash in #15.
+ * response (no spin-up lag); no gyroscopic moment of the spinning propeller. The thrust does not
+ * change with the airspeed: the propeller data are static tests only. The slipstream this thrust
+ * blows over the wings is the aero source's prop wash (aero.ts, #15).
  */
 export function rotorSource(rotor: Rotor, index: number, cgBody: Vec3): ForceSource {
   const arm = sub(rotor.positionBody, cgBody);

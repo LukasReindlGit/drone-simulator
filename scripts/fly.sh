@@ -4,7 +4,8 @@
 #   scripts/fly.sh [--port PORT] [--log-dir DIR]
 #
 # Builds the pinned ArduPlane SITL image (the first build compiles ArduPilot: 10 to 20 minutes),
-# the web app and the host, then starts SITL and the host and prints the URL to open. The page is
+# the web app and the host, bakes the example's aerodynamics (scripts/aero-bake.sh, cached by its
+# inputs; #15), then starts SITL and the host and prints the URL to open. The page is
 # served on 127.0.0.1 only (default port 8765). Ctrl-C stops everything.
 #
 # A reset from the browser (R) ends the host with exit code 75; this script then starts a fresh SITL
@@ -135,7 +136,16 @@ if ! scripts/node.sh sh -c '
   tail -40 "$build_log" >&2
   die "the web app or the host did not build; full log: $build_log"
 fi
-rm -f "$build_log"
+# The aerodynamics (#15): the quick aero bake of the example, read back from its baked/ when the
+# same inputs were baked before (the first run builds docker/aero, then bakes in about 20 s). If it
+# fails, the host flies the newest older bake (the page says "stale") or none at all.
+echo "fly: aero bake of the example (the first time builds the solver image)"
+if ! scripts/aero-bake.sh examples/x-tail-tailsitter > "$build_log" 2>&1; then
+  tail -20 "$build_log" >&2
+  echo "fly: warning: the aero bake failed; the page shows which bake, if any, is flown. Full log: $build_log" >&2
+else
+  rm -f "$build_log"
+fi
 
 first=1
 code=0

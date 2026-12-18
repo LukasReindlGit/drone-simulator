@@ -2,7 +2,9 @@
 // structure's mass properties from the mass bake) → the flat, numeric SimModel that physics flies.
 // No I/O. Contract: docs/07-architecture.md section 3.
 import { AircraftFileError } from "@drone-sim/aircraft";
+import type { AeroTables } from "./aero-tables.js";
 import { aircraftMass, fileStructureMass, type MassProperties } from "./mass.js";
+import { washedAreas, wingAreaM2 } from "./prop-wash.js";
 import { rotorCurves } from "./propulsion.js";
 import type { BatteryModel, ContactPoint, Curve, Rotor, SimModel, Vec3 } from "./sim-model.js";
 import type { LoadedAircraft } from "./templates.js";
@@ -48,6 +50,13 @@ export interface CompileOptions {
    * Without either, only the parts have mass.
    */
   structure?: MassProperties;
+  /**
+   * The aero bake's tables (#14, #15). With them the model gets aerodynamics (`SimModel.aero`):
+   * the tables plus the wing area in each propeller's slipstream (`washedAreas`). Without them the
+   * airframe feels no aerodynamic force. Whether they fit this skeleton is the caller's check (the
+   * host compares input hashes, packages/host/src/aero-bake.ts).
+   */
+  aero?: AeroTables;
   /** For the thrust-to-weight warning, m/s². Standard gravity by default. */
   gravityMps2?: number;
 }
@@ -133,6 +142,13 @@ export function compileAircraft(
       (c): ContactPoint => ({ kind: c.kind, positionBody: c.positionBody, ...CONTACT_MATERIAL }),
     ),
     battery,
+    ...(options.aero && {
+      aero: {
+        tables: options.aero,
+        panelAreaM2: wingAreaM2(skeleton.wings),
+        washed: washedAreas(skeleton.wings, rotors),
+      },
+    }),
   };
   warnings.push(...designWarnings(model, options.gravityMps2));
   return { model, warnings };

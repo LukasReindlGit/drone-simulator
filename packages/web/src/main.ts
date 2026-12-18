@@ -2,6 +2,7 @@
 // little map, with a chase camera, the HUD, the key bindings and the pilot input (gamepad or
 // keyboard). R asks the host to start over on the pad; C switches the camera.
 import {
+  type AeroInfo,
   type AircraftMessage,
   encodeMessage,
   type HostMessage,
@@ -49,6 +50,8 @@ interface DebugInfo {
   /** Height of the aircraft's lowest point above the ground, m, as the HUD shows it. */
   heightM: number | undefined;
   aircraft: string | undefined;
+  /** The aero bake in use, from the aircraft message (#15). */
+  aero: AeroInfo | undefined;
   session: SessionMessage | undefined;
   pilotMessagesSent: number;
   /** The throttle last sent (keyboard, gamepad or touch), 0..1. */
@@ -100,6 +103,7 @@ const debug: DebugInfo = {
   lastVelNed: undefined,
   heightM: undefined,
   aircraft: undefined,
+  aero: undefined,
   session: undefined,
   pilotMessagesSent: 0,
   throttle: undefined,
@@ -130,6 +134,7 @@ const camera = new PerspectiveCamera(55, 1, 0.1, 1500);
 
 let buffer = new SnapshotBuffer();
 let session: SessionMessage | undefined;
+let aero: AeroInfo | undefined;
 let connected = false;
 let resetting = false;
 
@@ -148,6 +153,7 @@ const hud = {
   altitude: field("hud-altitude"),
   speed: field("hud-speed"),
   climb: field("hud-climb"),
+  aero: field("hud-aero"),
   hint: field("hud-hint"),
 };
 const cameraLabel = field("camera-label");
@@ -165,7 +171,7 @@ function observation(): AssistObservation {
 }
 
 function updateHud(): void {
-  const text = hudText(connected, session, buffer.latest, debug.heightM);
+  const text = hudText(connected, session, buffer.latest, debug.heightM, aero);
   // Beginner mode: plain progress text (a crash, a lost link or a reset still say what they must).
   const o = observation();
   debug.assistPhase = assist.phase;
@@ -212,6 +218,8 @@ function onMessage(m: HostMessage): void {
     case "aircraft":
       view.setAircraft(m as AircraftMessage);
       debug.aircraft = m.name;
+      aero = m.aero;
+      debug.aero = m.aero;
       break;
   }
   updateHud();

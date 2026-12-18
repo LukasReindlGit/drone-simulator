@@ -111,6 +111,18 @@ export interface FlapShape extends WingShape {
   wing: string;
 }
 
+/** Which aero bake the flight uses (#15, docs/08-aerodynamics-and-mass.md). */
+export interface AeroInfo {
+  /** `quick` or `full` bake; `none`: no bake, the aircraft flies without aerodynamics. */
+  level: "none" | "quick" | "full";
+  /** Baked for another skeleton or by an older method: flown anyway, but out of date. */
+  stale: boolean;
+  /** The solver that made the tables, e.g. `quick:xfoil6.99+avl3.52:strips-2`. */
+  solver?: string;
+}
+
+const AERO_LEVELS: readonly AeroInfo["level"][] = ["none", "quick", "full"];
+
 /** host → browser, when the aircraft loaded changes (and to a browser that has just connected). */
 export interface AircraftMessage {
   v: typeof PROTOCOL_VERSION;
@@ -125,6 +137,8 @@ export interface AircraftMessage {
   fuselage?: FuselageShape;
   /** Left out for an aircraft without flaps. */
   flaps?: FlapShape[];
+  /** The aero bake in use (#15); left out by hosts that do not say. */
+  aero?: AeroInfo;
 }
 
 export type HostMessage = StateMessage | SessionMessage | AircraftMessage;
@@ -270,6 +284,20 @@ export function parseMessage(text: string): Message {
           diameter,
         };
       }
+      let aero: AeroInfo | undefined;
+      if (m.aero !== undefined) {
+        const o = object(m.aero, "aero");
+        const level = AERO_LEVELS.find((l) => l === o.level);
+        if (level === undefined) {
+          throw new ProtocolError(`aero.level: expected one of ${AERO_LEVELS.join(", ")}`);
+        }
+        if (typeof o.stale !== "boolean") throw new ProtocolError("aero.stale: expected a boolean");
+        aero = {
+          level,
+          stale: o.stale,
+          ...(o.solver === undefined ? {} : { solver: str(o.solver, "aero.solver") }),
+        };
+      }
       return {
         v: PROTOCOL_VERSION,
         type: "aircraft",
@@ -277,6 +305,7 @@ export function parseMessage(text: string): Message {
         cg: vec3(m.cg, "cg"),
         wings: list(m.wings, "wings").map((w, i) => wing(w, `wings[${i}]`)),
         ...(fuselage === undefined ? {} : { fuselage }),
+        ...(aero === undefined ? {} : { aero }),
         ...(m.flaps === undefined
           ? {}
           : {

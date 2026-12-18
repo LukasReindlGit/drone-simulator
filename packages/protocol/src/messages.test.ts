@@ -96,6 +96,17 @@ describe("protocol v1", () => {
     expect(parsed).not.toHaveProperty("flaps");
   });
 
+  test("the aero bake in use (#15) survives encode and parse; it is optional", () => {
+    const quick = {
+      ...AIRCRAFT,
+      aero: { level: "quick", stale: true, solver: "quick:xfoil6.99+avl3.52:strips-2" },
+    } as Message;
+    expect(parseMessage(encodeMessage(quick))).toEqual(quick);
+    const none = { ...AIRCRAFT, aero: { level: "none", stale: false } } as Message;
+    expect(parseMessage(encodeMessage(none))).toEqual(none);
+    expect(parseMessage(encodeMessage(AIRCRAFT))).not.toHaveProperty("aero");
+  });
+
   test("the architecture's example state message parses", () => {
     const text =
       '{ "v": 1, "type": "state", "t": 12.3025, "pos_ned": [0.1, -0.2, -3.05], "q_ned_frd": [0.7, 0, 0.7, 0], "motors": [0.52, 0.55, 0.51, 0.54], "rtf": 0.99 }';
@@ -153,6 +164,11 @@ describe("protocol v1", () => {
       JSON.stringify({ ...AIRCRAFT, fuselage: { nose: [0, 0, 0], tail: [-1, 0, 0], diameter: 0 } }),
     ],
     ["flaps that are not a list", JSON.stringify({ ...AIRCRAFT, flaps: {} })],
+    [
+      "an unknown bake level",
+      JSON.stringify({ ...AIRCRAFT, aero: { level: "cfd", stale: false } }),
+    ],
+    ["a bake without stale", JSON.stringify({ ...AIRCRAFT, aero: { level: "quick" } })],
     [
       "a flap without its wing",
       JSON.stringify({

@@ -467,6 +467,10 @@ body[data-touch="true"] #hud-hint {
   color: var(--panel-solid);
   border-color: var(--good);
 }
+#beginner button kbd {
+  color: var(--text);
+  font-size: 16px;
+}
 #beginner button:disabled,
 #touch-flight button:disabled {
   opacity: 0.45;
@@ -497,7 +501,7 @@ body[data-touch="true"] #hud-hint {
 }
 #advanced-toggle {
   position: fixed;
-  bottom: 64px;
+  bottom: 112px;
   right: 12px;
   z-index: 5;
   font: inherit;

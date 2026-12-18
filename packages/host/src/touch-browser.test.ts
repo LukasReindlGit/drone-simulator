@@ -121,6 +121,9 @@ describe.skipIf(chromiumPath === undefined)("the phone controls in a headless br
         isMobile: true,
         deviceScaleFactor: 2,
       });
+      // This part flies the advanced layout (arm, modes, a throttle that stays); beginner mode, the
+      // default, is checked further down in a context of its own.
+      await context.addInitScript("localStorage.setItem('drone-sim-advanced', 'on')");
       const page: Page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
@@ -134,7 +137,8 @@ describe.skipIf(chromiumPath === undefined)("the phone controls in a headless br
       const cdp = await context.newCDPSession(page);
       const touch = new Touches(cdp);
       const latest = () => gateway.pilotSource.latest(0);
-      const settle = () => sleep(150);
+      // Long enough for a pilot message after the touch even on a loaded machine (150 ms was not).
+      const settle = () => sleep(400);
 
       // The touch UI shows by itself on a touch device; the key table is out of the way.
       expect(await page.evaluate("document.body.dataset.touch")).toBe("true");
@@ -267,6 +271,61 @@ describe.skipIf(chromiumPath === undefined)("the phone controls in a headless br
       expect(await page.locator("#pilot").isVisible()).toBe(true);
       await page.locator("#touch-toggle").tap();
       expect(await page.evaluate("document.body.dataset.touch")).toBe("true");
+      expect(errors).toEqual([]);
+
+      // Beginner mode (#32), the default: Take off and Land buttons instead of arm and modes, and a
+      // left stick that climbs and descends and springs back to "hold height".
+      // (The advanced page goes first: two pages would both feed the gateway's one pilot input.)
+      await context.close();
+      const beginnerContext = await browser.newContext({
+        viewport: { width: 740, height: 360 },
+        hasTouch: true,
+        isMobile: true,
+        deviceScaleFactor: 2,
+      });
+      const bPage = await beginnerContext.newPage();
+      await bPage.goto(url);
+      await waitForPage(
+        bPage,
+        "window.__droneSim.aircraft !== undefined && window.__droneSim.framesRendered >= 5",
+        30_000,
+      );
+      expect(await bPage.evaluate("window.__droneSim.beginner")).toBe(true);
+      expect(await bPage.locator("#touch-buttons").isVisible()).toBe(false);
+      for (const id of ["touch-takeoff", "touch-land"]) {
+        const box = await bPage.locator(`#${id}`).boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(48);
+        expect(box?.width ?? 0).toBeGreaterThanOrEqual(48);
+      }
+      expect(await bPage.locator("#touch-first").innerText()).toBe("Tap Take off to fly");
+      const bTouch = new Touches(await beginnerContext.newCDPSession(bPage));
+      // Finger up by a radius: climb (0.5 + 0.25); let go: back to the hold position, no memory.
+      await bTouch.start([{ x: 120, y: 250, id: 1 }]);
+      // (Polled: a loaded machine delivers the pilot messages late.)
+      const throttleIs = async (want: number) => {
+        const seen: number[] = [];
+        for (let i = 0; i < 60; i++) {
+          const t = latest().throttle;
+          if (seen.at(-1) !== t) seen.push(t);
+          if (Math.abs(t - want) < 0.005) return;
+          await sleep(50);
+        }
+        throw new Error(`throttle never reached ${want}; saw ${seen.join(", ")}`);
+      };
+      await bTouch.move([{ x: 120, y: 250 - R, id: 1 }]);
+      await throttleIs(0.75);
+      await bTouch.move([{ x: 120, y: 250 + R, id: 1 }]);
+      await throttleIs(0.35);
+      await bTouch.end();
+      await throttleIs(0.5);
+      if (shotDir !== undefined) {
+        await bPage.screenshot({ path: `${shotDir}/phone-landscape-beginner.png` });
+      }
+      // This flight (a fake firmware) never reports "ready to arm" and nothing was started: Take
+      // off waits and Land has nothing to land. The buttons doing their jobs is flown on SITL
+      // (scripts/fly-e2e.sh).
+      expect(await bPage.locator("#touch-takeoff").isDisabled()).toBe(true);
+      expect(await bPage.locator("#touch-land").isDisabled()).toBe(true);
       expect(errors).toEqual([]);
 
       // Portrait: the page asks for landscape.

@@ -90,6 +90,9 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 
+    // This test flies the advanced controls (arm key, throttle that stays); beginner mode is the
+    // default and is checked at the end, in a page of its own.
+    await page.addInitScript("localStorage.setItem('drone-sim-advanced', 'on')");
     await page.goto(url);
     // The functions run in the browser, which this package has no types for: they are text.
     const debug = (): Promise<DebugInfo> =>
@@ -188,5 +191,40 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
       "document.getElementById('hud-session').textContent === 'idle'",
       10_000,
     );
+
+    // Beginner mode (#32) is the default for a first visit: big buttons, everyday words, a hint;
+    // the advanced switch brings today's panel back and is remembered. (A page of its own, after
+    // the flight: two pages would both feed the gateway's one pilot input.)
+    const fresh = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await fresh.goto(url);
+    await waitForPage(fresh, "window.__droneSim.aircraft !== undefined", 30_000);
+    expect(await fresh.evaluate("window.__droneSim.beginner")).toBe(true);
+    expect(await fresh.locator("#takeoff-button").isVisible()).toBe(true);
+    expect(await fresh.locator("#land-button").isVisible()).toBe(true);
+    expect(await fresh.locator("#beginner-first").innerText()).toBe("Press T to take off");
+    for (const hidden of ["#pilot", "#throttle", "#hud-armed", "#hud-mode"]) {
+      expect(await fresh.locator(hidden).isVisible()).toBe(false);
+    }
+    const visibleText = await fresh.evaluate("document.body.innerText");
+    expect(visibleText).not.toMatch(/QHOVER|QLOITER|QLAND|disarm|throttle/i);
+    // The full key list is one click away and in plain words.
+    await fresh.locator("#beginner-keys summary").click();
+    expect(await fresh.locator("#beginner-mapping").innerText()).toMatch(/Take off/);
+    if (screenshot !== undefined) {
+      await fresh.screenshot({ path: screenshot.replace(/\.png$/, "-beginner.png") });
+    }
+    await fresh.keyboard.press("KeyT");
+    expect(await fresh.evaluate("window.__droneSim.takeOffsRequested")).toBe(1);
+    await fresh.keyboard.press("KeyL");
+    expect(await fresh.evaluate("window.__droneSim.landsRequested")).toBe(1);
+    // Advanced controls: today's screen, remembered across a reload.
+    await fresh.locator("#advanced-toggle").click();
+    expect(await fresh.locator("#pilot").isVisible()).toBe(true);
+    expect(await fresh.locator("#takeoff-button").isVisible()).toBe(false);
+    await fresh.reload();
+    await waitForPage(fresh, "window.__droneSim.aircraft !== undefined", 30_000);
+    expect(await fresh.evaluate("window.__droneSim.beginner")).toBe(false);
+    expect(await fresh.locator("#pilot").isVisible()).toBe(true);
+    await fresh.close();
   });
 });

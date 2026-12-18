@@ -212,7 +212,9 @@ Named approximations of the flight model, besides those of the bake:
 the free stream is close to zero, so the wash over the tail X is nearly all of the aerodynamics. In
 one run the aircraft held 3.00–3.33 m with 0.2–0.3° of tilt, the stick checks moved it the right way, and it
 landed without a crash. With the flaps of #35 in the loop it held 3.00–3.32 m with 0.2° of tilt, the
-stick checks again moved it the right way, and the flaps moved at most 4.3° (one run).
+stick checks again moved it the right way, and the flaps moved at most 4.3° (one run). With the CG
+moved forward and the plane-flight parameters of #36 it held 3.00–3.24 m with 0.2–0.3° of tilt and
+the flaps moved at most 6.5° (one run).
 
 ### Flaps ([#35](https://github.com/LukasReindlGit/drone-simulator/issues/35))
 

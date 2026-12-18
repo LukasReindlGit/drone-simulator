@@ -145,6 +145,13 @@ const PASS = {
   transitionBankDeg: 10,
   /** The hover after the transition back: the nose this close to straight up, deg. */
   rehoverTiltDeg: 25,
+  /**
+   * The tip back up turns speed into height (a zoom climb): from the level flight's highest point
+   * to the highest point of the hover after it, at most this, m.
+   */
+  zoomClimbM: 30,
+  /** The landing descends: never more than this above where the landing mode took over, m. */
+  landingRiseM: 1,
 } as const;
 
 interface PhaseStats {
@@ -158,6 +165,9 @@ interface PhaseStats {
   /** The heading at the phase's first sample, and how far it went from it, deg. */
   heading0?: number;
   headingChange?: number;
+  /** The phase's first and last samples. */
+  first?: { height: number };
+  last?: { height: number; tilt: number; airspeed: number };
 }
 
 /** a - b wrapped to -180..180 degrees. */
@@ -268,6 +278,8 @@ describe.skipIf(process.env.SITL_TRANSITION !== "1")("transition on ArduPlane SI
             s.alpha = widen(s.alpha, alphaDeg(t));
             s.heading = widen(s.heading, noseHeadingDeg(t));
             s.heading0 ??= noseHeadingDeg(t);
+            s.first ??= { height: heightOf(t) };
+            s.last = { height: heightOf(t), tilt: tiltDeg(t), airspeed: airspeedOf(t) };
             s.headingChange = Math.max(
               s.headingChange ?? 0,
               Math.abs(angleDiff(noseHeadingDeg(t), s.heading0)),
@@ -355,17 +367,30 @@ describe.skipIf(process.env.SITL_TRANSITION !== "1")("transition on ArduPlane SI
       expect(Math.abs(level.bank.max)).toBeLessThanOrEqual(PASS.levelBankDeg);
       expect(level.headingChange).toBeLessThanOrEqual(PASS.levelHeadingDeg);
 
-      // Tip back up and hover again: quick, at a safe height, upright, slowing to a hover.
+      // Tip back up and hover again: quick, between a safe height and the zoom climb's top,
+      // wings level, upright, and hovering (slow and upright) by the end of the hover.
       expect(phaseSeconds("back")).toBeLessThanOrEqual(PASS.transitionS);
-      expect(stats("back").height.min).toBeGreaterThanOrEqual(PASS.safeHeightM);
+      const zoomTopM = level.height.max + PASS.zoomClimbM;
+      const back = stats("back");
+      expect(back.height.min).toBeGreaterThanOrEqual(PASS.safeHeightM);
+      expect(back.height.max).toBeLessThanOrEqual(zoomTopM);
+      expect(Math.abs(back.bank.min)).toBeLessThanOrEqual(PASS.transitionBankDeg);
+      expect(Math.abs(back.bank.max)).toBeLessThanOrEqual(PASS.transitionBankDeg);
       const rehover = stats("rehover");
       expect(rehover.height.min).toBeGreaterThanOrEqual(PASS.safeHeightM);
+      expect(rehover.height.max).toBeLessThanOrEqual(zoomTopM);
       expect(rehover.tilt.max).toBeLessThanOrEqual(PASS.rehoverTiltDeg);
-      expect(rehover.airspeed.min).toBeLessThanOrEqual(PASS.hoverAirspeedMps);
+      expect(rehover.last.airspeed).toBeLessThanOrEqual(PASS.hoverAirspeedMps);
+      expect(rehover.last.tilt).toBeLessThanOrEqual(PASS.hoverTiltDeg);
 
-      // Landing: upright and slow all the way down.
-      expect(stats("land").tilt.max).toBeLessThanOrEqual(PASS.rehoverTiltDeg);
-      expect(stats("land").airspeed.max).toBeLessThanOrEqual(PASS.hoverAirspeedMps);
+      // Landing: from where it hovered down to the ground, upright and slow all the way, and
+      // standing upright once landed.
+      const land = stats("land");
+      expect(land.height.max).toBeLessThanOrEqual(land.first.height + PASS.landingRiseM);
+      expect(land.last.height).toBeLessThanOrEqual(0.05);
+      expect(land.tilt.max).toBeLessThanOrEqual(PASS.rehoverTiltDeg);
+      expect(land.airspeed.max).toBeLessThanOrEqual(PASS.hoverAirspeedMps);
+      expect(stats("landed").tilt.max).toBeLessThanOrEqual(PASS.hoverTiltDeg);
     } finally {
       mav.close();
       await link.close();

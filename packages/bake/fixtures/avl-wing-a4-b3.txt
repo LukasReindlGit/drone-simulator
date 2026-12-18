@@ -1,0 +1,48 @@
+ ---------------------------------------------------------------
+ Surface Forces (referred to Sref,Cref,Bref about Xref,Yref,Zref)
+ Standard axis orientation,  X fwd, Z down         
+
+     Sref =  0.6000E-01   Cref =    0.1000   Bref =    0.6000
+     Xref =      0.0000   Yref =    0.0000   Zref =    0.0000
+
+ n      Area      CL      CD      Cm      CY      Cn      Cl     CDi     CDv
+ 1     0.030  0.1197  0.0025 -0.0273  0.0000 -0.0014 -0.0294  0.0025  0.0000   right
+ 2     0.030  0.1197  0.0025 -0.0273 -0.0000  0.0014  0.0294  0.0025  0.0000   left
+
+ Surface Forces (referred to Ssurf, Cave about root LE on hinge axis)
+
+   n     Ssurf      Cave       cl       cd      cdv
+   1     0.030     0.100   0.2395   0.0049   0.0000  right
+   2     0.030     0.100  -0.2395   0.0049   0.0000  left
+ ---------------------------------------------------------------
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: flat wing                                                   
+     # Surfaces =   2
+     # Strips   =  24
+     # Vortices = 192
+
+  Sref = 0.60000E-01   Cref = 0.10000       Bref = 0.60000    
+  Xref =  0.0000       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case:  -unnamed-                              
+
+  Alpha =   4.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   3.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.01181     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00000     Cmtot =  -0.05466
+  CZtot =  -0.23925     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.23949
+  CDtot =   0.00490
+  CDvis =   0.00000     CDind = 0.0049038
+  CLff  =   0.24016     CDff  = 0.0049201    | Trefftz
+  CYff  =   0.00000         e =    0.6219    | Plane  
+
+
+ ---------------------------------------------------------------

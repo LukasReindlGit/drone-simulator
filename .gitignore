@@ -7,3 +7,5 @@ dist/
 coverage/
 .cache/
 packages/web/site/
+# Aero bake results (scripts/aero-bake.sh): regenerated from the aircraft file, keyed by input hash.
+baked/

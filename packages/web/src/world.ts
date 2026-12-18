@@ -9,6 +9,7 @@ import {
   BackSide,
   BoxGeometry,
   type BufferGeometry,
+  CanvasTexture,
   CircleGeometry,
   Color,
   ConeGeometry,
@@ -18,16 +19,32 @@ import {
   Group,
   HemisphereLight,
   IcosahedronGeometry,
+  LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
+  type Object3D,
+  PCFSoftShadowMap,
   PlaneGeometry,
+  RepeatWrapping,
   RingGeometry,
   type Scene,
   ShaderMaterial,
   SphereGeometry,
+  SRGBColorSpace,
   TorusGeometry,
+  Vector3,
+  type WebGLRenderer,
 } from "three";
-import { FOG, PALETTE } from "./theme.js";
+import {
+  grassPixels,
+  grassRepeat,
+  lightPosition,
+  qualityFlags,
+  shadowFocus,
+  snapToTexels,
+  sunDirection,
+} from "./graphics.js";
+import { FOG, GRASS_TEXTURE, PALETTE, type Quality, SHADOWS, SUN } from "./theme.js";
 import { MergedScenery, toonMaterial } from "./toon.js";
 
 /** [north, east] → render world [x, z]. */
@@ -243,6 +260,10 @@ function sky(): Mesh {
     uniforms: {
       uZenith: { value: new Color(PALETTE.skyZenith) },
       uHorizon: { value: new Color(PALETTE.skyHorizon) },
+      uSun: { value: new Color(PALETTE.sun) },
+      uGlow: { value: new Color(PALETTE.sunGlow) },
+      uSunDir: { value: new Vector3(...sunDirection()) },
+      uSunSize: { value: new Vector3(SUN.discRad, SUN.glowRad, SUN.glowStrength) },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -253,10 +274,19 @@ function sky(): Mesh {
     fragmentShader: /* glsl */ `
       uniform vec3 uZenith;
       uniform vec3 uHorizon;
+      uniform vec3 uSun;
+      uniform vec3 uGlow;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunSize; // disc radius, glow radius (rad), glow strength
       varying vec3 vDir;
       void main() {
         float t = smoothstep(0.0, 0.55, max(vDir.y, 0.0));
-        gl_FragColor = vec4(mix(uHorizon, uZenith, t), 1.0);
+        vec3 colour = mix(uHorizon, uZenith, t);
+        // The sun: a flat toon disc with a soft glow around it.
+        float angle = acos(clamp(dot(normalize(vDir), uSunDir), -1.0, 1.0));
+        colour = mix(colour, uGlow, uSunSize.z * (1.0 - smoothstep(uSunSize.x, uSunSize.y, angle)));
+        colour = mix(colour, uSun, 1.0 - smoothstep(uSunSize.x * 0.9, uSunSize.x, angle));
+        gl_FragColor = vec4(colour, 1.0);
         #include <colorspace_fragment>
       }`,
     side: BackSide,
@@ -310,28 +340,75 @@ export class ShadowBlob {
   }
 }
 
+/** The grass tile as a texture: its pixels drawn into a canvas, repeating, with mipmaps. */
+function grassTexture(groundM: number): CanvasTexture {
+  const n = GRASS_TEXTURE.sizePx;
+  const canvas = document.createElement("canvas");
+  canvas.width = n;
+  canvas.height = n;
+  const ctx = canvas.getContext("2d");
+  if (ctx === null) throw new Error("no 2D canvas for the grass texture");
+  ctx.putImageData(new ImageData(grassPixels(), n, n), 0, 0);
+  const texture = new CanvasTexture(canvas);
+  texture.wrapS = RepeatWrapping;
+  texture.wrapT = RepeatWrapping;
+  texture.repeat.set(grassRepeat(groundM), grassRepeat(groundM));
+  texture.colorSpace = SRGBColorSpace;
+  texture.generateMipmaps = true;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.anisotropy = GRASS_TEXTURE.anisotropy;
+  return texture;
+}
+
+const GROUND_SIDE_M = 1200;
+
 /** The whole map: lights, sky, fog, ground and scenery, added to `scene`. */
 export class World {
   private readonly clouds: Group;
+  private readonly sun: DirectionalLight;
+  private readonly blob = new ShadowBlob();
+  private readonly scene: Scene;
+  private shadowsOn = false;
 
   constructor(scene: Scene) {
+    this.scene = scene;
     scene.background = new Color(PALETTE.skyHorizon);
     scene.fog = new Fog(PALETTE.skyHorizon, FOG.near, FOG.far);
     // Shadows are tinted, never black: the hemisphere light's ground colour fills the dark band.
     scene.add(new HemisphereLight(PALETTE.white, PALETTE.shadowTint, 1.6));
     const sun = new DirectionalLight(PALETTE.white, 2.2);
-    sun.position.set(-40, 80, 30);
+    sun.position.set(...SUN.direction);
+    sun.shadow.mapSize.set(SHADOWS.mapSizePx, SHADOWS.mapSizePx);
+    const cam = sun.shadow.camera;
+    cam.left = -SHADOWS.halfExtentM;
+    cam.right = SHADOWS.halfExtentM;
+    cam.top = SHADOWS.halfExtentM;
+    cam.bottom = -SHADOWS.halfExtentM;
+    cam.near = SHADOWS.nearM;
+    cam.far = SHADOWS.farM;
+    cam.updateProjectionMatrix();
+    sun.shadow.bias = SHADOWS.bias;
+    sun.shadow.normalBias = SHADOWS.normalBias;
+    this.sun = sun;
     scene.add(sun);
+    scene.add(sun.target);
     scene.add(sky());
+    scene.add(this.blob.mesh);
 
+    const groundMaterial = toonMaterial("white");
+    groundMaterial.map = grassTexture(GROUND_SIDE_M);
     const ground = new Mesh(
-      new PlaneGeometry(1200, 1200).rotateX(-Math.PI / 2),
-      toonMaterial("grass"),
+      new PlaneGeometry(GROUND_SIDE_M, GROUND_SIDE_M).rotateX(-Math.PI / 2),
+      groundMaterial,
     );
+    ground.receiveShadow = true;
     scene.add(ground);
 
     for (const [i, layer] of groundMarks().entries()) {
-      for (const m of layer.build(i + 1)) scene.add(m);
+      for (const m of layer.build(i + 1)) {
+        m.receiveShadow = true;
+        scene.add(m);
+      }
     }
     const s = new MergedScenery();
     for (const g of GATES) addGate(s, g);
@@ -341,10 +418,57 @@ export class World {
     for (const h of TOWN) addHouse(s, h.ne, h.sizeM, h.roof);
     addLighthouse(s, LIGHTHOUSE);
     addHills(s);
-    for (const m of s.build()) scene.add(m);
+    for (const m of s.build()) {
+      // The outline hulls (shader material) neither cast nor receive shadows.
+      if (m.material instanceof ShaderMaterial) {
+        scene.add(m);
+        continue;
+      }
+      m.castShadow = true;
+      m.receiveShadow = true;
+      scene.add(m);
+    }
 
     this.clouds = clouds();
     scene.add(this.clouds);
+  }
+
+  /** Makes every toon mesh under `root` (the aircraft) cast a shadow. */
+  addCaster(root: Object3D): void {
+    root.traverse((o) => {
+      if (o instanceof Mesh && !(o.material instanceof ShaderMaterial)) o.castShadow = true;
+    });
+  }
+
+  /**
+   * Sets the quality: "high" turns the sun's shadow map on, "low" shows the blob under the aircraft
+   * instead. Materials are recompiled, as the shadow code is part of their shaders.
+   */
+  setQuality(quality: Quality, renderer: WebGLRenderer): void {
+    const flags = qualityFlags(quality);
+    this.shadowsOn = flags.shadowMap;
+    renderer.shadowMap.enabled = flags.shadowMap;
+    renderer.shadowMap.type = PCFSoftShadowMap;
+    this.sun.castShadow = flags.shadowMap;
+    this.blob.mesh.visible = flags.blobShadow;
+    this.scene.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.needsUpdate = true;
+    });
+  }
+
+  /**
+   * Once per frame: the shadow camera follows the aircraft at render-world `pos` (snapped to
+   * shadow-map texels), and the blob goes under it, `heightM` above the ground.
+   */
+  follow(pos: [number, number, number], heightM: number, sizeM: number): void {
+    if (this.shadowsOn) {
+      const focus = snapToTexels(shadowFocus(pos));
+      this.sun.target.position.set(...focus);
+      this.sun.position.set(...lightPosition(focus));
+      this.sun.target.updateMatrixWorld();
+    }
+    if (this.blob.mesh.visible) this.blob.update(pos[0], pos[2], heightM, sizeM);
   }
 
   /** Lets the clouds drift: a slow turn about the pad, one revolution in about an hour. */

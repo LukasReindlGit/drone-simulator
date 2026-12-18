@@ -50,17 +50,15 @@ import {
 import type { SessionState } from "./session.js";
 
 /**
- * WebSocket close code: another browser is flying (remote mode allows one). The reason says so; the
- * page shows it and tries again later. 4000-4999 are for applications (RFC 6455 section 7.4.2).
+ * WebSocket close code: a newer login took over the flight (remote mode allows one browser; a
+ * reload, another tab or another device with the password); this one ends. 4000-4999 are for
+ * applications (RFC 6455 section 7.4.2). 4000 was "busy" before #32 and is not used any more.
  */
-export const CLOSE_BUSY = 4000;
-/** WebSocket close code: the same login connected again (a reload, another tab); this one ends. */
 export const CLOSE_REPLACED = 4001;
 /** WebSocket close code: the login ran out or logged out; the page goes to the login. */
 export const CLOSE_LOGGED_OUT = 4002;
-/** What a browser that finds another one flying is told. */
-export const BUSY_REASON =
-  "Someone else is flying right now. One pilot at a time: try again later.";
+/** What the page that a newer login replaced is told. */
+export const REPLACED_REASON = "This login flies in another window now.";
 
 /** A login form is a few dozen bytes; anything much larger is not one. */
 const MAX_LOGIN_BODY_BYTES = 2048;
@@ -373,16 +371,15 @@ export class Gateway {
     this.alive.add(ws);
     ws.on("pong", () => this.alive.add(ws));
     if (login !== undefined) {
-      // Remote mode: one browser flies. The same login connecting again (a reload, the phone back
-      // from sleep) takes over; anyone else is told to wait.
+      // Remote mode: one browser flies, and the newest authenticated connection is the pilot. One
+      // shared password means every login is the owner, so a new login takes over from an older
+      // one (a second device, a reload, the phone back from sleep) and the old page is told. A
+      // stranger without the password never gets here: the upgrade is refused before `accept`.
       for (const other of this.sockets.clients) {
         if (other === ws || other.readyState !== other.OPEN) continue;
-        if (this.logins.get(other)?.id === login.id) {
-          other.close(CLOSE_REPLACED, "This login connected again elsewhere.");
-        } else {
-          this.o.onSecurityEvent?.("refused a second browser: one pilot at a time");
-          ws.close(CLOSE_BUSY, BUSY_REASON);
-          return;
+        if (this.logins.has(other)) {
+          this.o.onSecurityEvent?.("a new login took over the flight from an older one");
+          other.close(CLOSE_REPLACED, REPLACED_REASON);
         }
       }
       this.logins.set(ws, login);

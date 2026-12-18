@@ -1,6 +1,7 @@
 import { NEUTRAL_PILOT, parseMessage } from "@drone-sim/protocol";
 import { describe, expect, test } from "vitest";
 import {
+  BEGINNER_MAPPING,
   BUTTON,
   DEADZONE,
   deadzone,
@@ -271,4 +272,71 @@ test("the mapping table names every control", () => {
   expect(MAPPING.map((r) => r.control).join(" ")).toMatch(
     /Arm.*Disarm.*Throttle.*Hold height.*Yaw.*Pitch.*Roll.*QHOVER.*QLOITER.*QLAND.*Camera.*Reset/,
   );
+});
+
+describe("beginner mode (#32)", () => {
+  const down = (c: PilotController, ...codes: string[]) => {
+    for (const code of codes) c.keyDown(code);
+  };
+
+  test("W and S climb and descend, and the throttle springs back to the hold position", () => {
+    const c = new PilotController();
+    c.beginner = true;
+    expect(fly(c, [], 0.02).throttle).toBe(THROTTLE_HOLD);
+    down(c, "KeyW");
+    // Hand calculation: hold 0.5 + 0.25 up.
+    expect(fly(c, [], 0.02).throttle).toBeCloseTo(0.75, 12);
+    expect(c.manualClimb).toBe(1);
+    c.keyUp("KeyW");
+    expect(fly(c, [], 0.02).throttle).toBe(0.5);
+    down(c, "KeyS");
+    expect(fly(c, [], 0.02).throttle).toBeCloseTo(0.35, 12);
+    expect(c.manualClimb).toBe(-1);
+    c.keyUp("KeyS");
+    expect(fly(c, [], 5).throttle).toBe(0.5);
+  });
+
+  test("the assist's climb fills in until the pilot pushes", () => {
+    const c = new PilotController();
+    c.beginner = true;
+    c.assistThrottle = 0.7;
+    expect(fly(c, [], 0.02).throttle).toBe(0.7);
+    down(c, "KeyS");
+    expect(fly(c, [], 0.02).throttle).toBeCloseTo(0.35, 12);
+    c.keyUp("KeyS");
+    c.assistThrottle = undefined;
+    expect(fly(c, [], 0.02).throttle).toBe(0.5);
+  });
+
+  test("the left touch stick climbs with its vertical travel", () => {
+    const c = new PilotController();
+    c.beginner = true;
+    const touch = { roll: 0, pitch: 0, yaw: 0.3, throttle: 0.9, lift: -1, active: true };
+    const input = c.read([], 0.02, touch);
+    expect(input?.throttle).toBeCloseTo(0.35, 12);
+    expect(input?.yaw).toBe(0.3);
+    expect(c.read([], 0.02, { ...touch, lift: 0 })?.throttle).toBe(0.5);
+  });
+
+  test("arrows and A/D fly as before; the arm and mode keys do nothing", () => {
+    const c = new PilotController();
+    c.beginner = true;
+    down(c, "Enter", "Digit3", "ArrowUp", "KeyD");
+    const input = fly(c, [], 0.02);
+    expect(input.buttons).toEqual({ arm: false, mode: 0 });
+    expect(input.pitch).toBe(-0.5);
+    expect(input.yaw).toBe(0.5);
+    // Not beginner: the same keys work.
+    const adv = new PilotController();
+    down(adv, "Enter", "Digit3");
+    expect(fly(adv, [], 0.02).buttons).toEqual({ arm: true, mode: 2 });
+  });
+
+  test("T and L are the page's keys; the beginner key list names them", () => {
+    expect(ownsKey("KeyT")).toBe(true);
+    expect(ownsKey("KeyL")).toBe(true);
+    const text = BEGINNER_MAPPING.map((r) => r.control).join(" | ");
+    expect(text).toMatch(/Take off.*Land.*Up \/ down.*Turn.*forward.*left \/ right/);
+    expect(text).not.toMatch(/QHOVER|QLOITER|arm|throttle/i);
+  });
 });

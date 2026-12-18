@@ -9,13 +9,13 @@
          src/style.css, imported by src/main.ts. All URLs are relative, so the page works under a
          path prefix such as /sim/. -->
   </head>
-  <body>
+  <body data-beginner="true">
     <canvas id="view"></canvas>
     <div id="hud" class="panel">
       <dl class="big">
-        <dt>Altitude</dt><dd id="hud-altitude"></dd>
+        <dt>Height</dt><dd id="hud-altitude"></dd>
         <dt>Speed</dt><dd id="hud-speed"></dd>
-        <dt>Climb</dt><dd id="hud-climb"></dd>
+        <dt>Up / down</dt><dd id="hud-climb"></dd>
       </dl>
       <div class="badges"><span class="badge" id="hud-armed"></span><span class="badge" id="hud-mode"></span></div>
       <dl class="small">
@@ -26,6 +26,18 @@
       </dl>
     </div>
     <div id="hud-hint" class="panel"></div>
+    <!-- Beginner screen (#32): two big buttons, everyday words. Hidden with the advanced controls. -->
+    <div id="beginner" class="panel">
+      <div id="beginner-first" hidden>Press <kbd>T</kbd> to take off</div>
+      <div class="row">
+        <button id="takeoff-button" type="button">Take off <kbd>T</kbd></button>
+        <button id="land-button" type="button">Land <kbd>L</kbd></button>
+      </div>
+      <details id="beginner-keys">
+        <summary>All keys</summary>
+        <table><tbody id="beginner-mapping"></tbody></table>
+      </details>
+    </div>
     <div id="pilot" class="panel">
       <h2>Keys · pilot: <span id="pilot-source">keyboard</span></h2>
       <table><tbody id="pilot-mapping"></tbody></table>
@@ -38,23 +50,29 @@
         <button type="button" data-mode="1">QLOITER</button>
         <button type="button" data-mode="2">QLAND</button>
       </div>
-      <!-- Shown when the host asks for a login (remote mode, #28). -->
-      <form class="row" id="logout" method="post" action="logout" hidden>
-        <button id="logout-button" type="submit">Log out</button>
-      </form>
     </div>
+    <!-- Shown when the host asks for a login (remote mode, #28). Outside the pilot panel, which the
+         beginner screen hides (#32). -->
+    <form id="logout" method="post" action="logout" hidden>
+      <button id="logout-button" type="submit">Log out</button>
+    </form>
     <div id="throttle" class="panel">
       <div class="gauge"><div id="throttle-fill"></div></div>
       <div><div class="label">Throttle<br />(line = hold height)</div><div id="throttle-text">0%</div></div>
     </div>
     <div id="camera" class="panel"><kbd>C</kbd> <span id="camera-label"></span></div>
     <div id="touch" hidden>
-      <div id="touch-left" class="zone"><div class="stick"><div class="knob"></div><div class="label">THROTTLE · YAW</div></div></div>
-      <div id="touch-right" class="zone"><div class="stick"><div class="knob"></div><div class="label">PITCH · ROLL</div></div></div>
+      <div id="touch-left" class="zone"><div class="stick"><div class="knob"></div><div class="label" id="touch-left-label">THROTTLE · YAW</div></div></div>
+      <div id="touch-right" class="zone"><div class="stick"><div class="knob"></div><div class="label" id="touch-right-label">PITCH · ROLL</div></div></div>
       <div id="touch-top">
         <button id="touch-camera" type="button">Cam</button>
         <button id="touch-reset" type="button">Reset</button>
         <button id="touch-logout" type="submit" form="logout" hidden>Log out</button>
+      </div>
+      <div id="touch-flight">
+        <div id="touch-first" hidden>Tap Take off to fly</div>
+        <button id="touch-takeoff" type="button">Take off</button>
+        <button id="touch-land" type="button">Land</button>
       </div>
       <div id="touch-buttons">
         <button id="touch-arm" type="button">Arm</button>
@@ -68,6 +86,7 @@
       <div id="touch-rotate">Turn your phone sideways to fly</div>
     </div>
     <button id="touch-toggle" type="button">Touch controls</button>
+    <button id="advanced-toggle" type="button" aria-pressed="false">Advanced controls: off</button>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

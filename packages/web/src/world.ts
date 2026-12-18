@@ -22,6 +22,7 @@ import {
   LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
+  MeshToonMaterial,
   type Object3D,
   PCFSoftShadowMap,
   PlaneGeometry,
@@ -436,7 +437,9 @@ export class World {
   /** Makes every toon mesh under `root` (the aircraft) cast a shadow. */
   addCaster(root: Object3D): void {
     root.traverse((o) => {
-      if (o instanceof Mesh && !(o.material instanceof ShaderMaterial)) o.castShadow = true;
+      // Only solid toon parts: the outline hulls and the see-through propeller discs (a transparent
+      // basic material, whose opacity the shadow pass ignores) cast nothing.
+      if (o instanceof Mesh && o.material instanceof MeshToonMaterial) o.castShadow = true;
     });
   }
 

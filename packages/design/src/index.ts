@@ -14,6 +14,7 @@ export {
   aircraftMass,
   combineMass,
   cuboidMass,
+  fileStructureMass,
   type MassProperties,
   type MountMass,
   mountMasses,

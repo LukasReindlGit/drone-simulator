@@ -6,6 +6,11 @@ export {
   crashReason,
 } from "./crash.js";
 export {
+  compileExampleAircraft,
+  tailsitterRestHeightM,
+  tailsitterSpawn,
+} from "./example-aircraft.js";
+export {
   FirmwareLostError,
   type FreeRunOptions,
   type FreeRunResult,

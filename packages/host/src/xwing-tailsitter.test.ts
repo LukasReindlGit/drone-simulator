@@ -1,4 +1,14 @@
-import { checkQuadXTailsitter, hoverCommand, hoverThrottle } from "@drone-sim/firmware-ardupilot";
+import {
+  ARDUPILOT_MOTOR_DEFAULTS,
+  checkQuadXTailsitter,
+  controlAuthority,
+  DEFAULT_RATE_GAINS,
+  hoverCommand,
+  hoverThrottle,
+  motorModel,
+  REFERENCE_AIRFRAME,
+  rateGains,
+} from "@drone-sim/firmware-ardupilot";
 import {
   checkSimModel,
   interpolate,
@@ -35,6 +45,20 @@ describe("XWING_TAILSITTER", () => {
     expect(hoverCommand(XWING_TAILSITTER)).toBeCloseTo(0.505383, 5);
     // x = (0.505383 - 0.15) / 0.8 = 0.444229; 0.65 · x² + 0.35 · x = 0.283746 → 0.284.
     expect(hoverThrottle(XWING_TAILSITTER)).toBe(0.284);
+  });
+
+  test("is the firmware profile's reference airframe: it gets exactly the firmware's defaults", () => {
+    // Thrust floor: 4 · T(0.15) / (m·g), T(0.15) halfway between the samples at 0.1 (0.2075 N)
+    // and 0.2 (0.48 N) = 0.34375 N; 1.375 / 6.864655 = 0.200301.
+    const floor = (4 * interpolate(rotor.thrustCurveN, 0.15)) / (XWING_TAILSITTER.massKg * 9.80665);
+    expect(floor).toBeCloseTo(0.200301, 6);
+    expect(REFERENCE_AIRFRAME.thrustFloorRatio).toBeCloseTo(floor, 4);
+    expect(motorModel(XWING_TAILSITTER)).toEqual(ARDUPILOT_MOTOR_DEFAULTS);
+    const authority = controlAuthority(XWING_TAILSITTER);
+    for (const axis of ["roll", "pitch", "yaw"] as const) {
+      expect(REFERENCE_AIRFRAME.authority[axis] / authority[axis], axis).toBeCloseTo(1, 4);
+    }
+    expect(rateGains(XWING_TAILSITTER)).toEqual(DEFAULT_RATE_GAINS);
   });
 
   test("stands upright on its gear at the spawn point and stays there with the motors off", () => {

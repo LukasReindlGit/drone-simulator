@@ -18,3 +18,32 @@ parts:
       - Manufacturer's own test, not independently confirmed. No RPM or torque is published, and there is no voltage column.
       - Only the 100 % row is stored, so this is a single point and not a thrust curve. The published table also has 30 % (50 gf, 1.40 A, 15.5 W), 50 % (100 gf, 3.14 A, 34.9 W) and 85 % (284 gf, 12.15 A, 134.9 W), but their power divided by current is 11.1 V (3S nominal), against 14.8 V (4S nominal) for the 100 % row. They do not appear to belong to the same 4S test and are left out.
       - The 33 g is as published; the page does not say whether it includes wires. The propeller's mass and the motor's outer size are not published.
+
+  - id: tmotor-f2004-3000kv-gf4023
+    name: T-Motor (T-Hobby) F2004 3000KV with a GF4023 propeller
+    kind: propulsion
+    mass_kg: 0.0164 # 16.4 g "incl. cable", the same for the 1700KV and 3000KV versions
+    kv_rpm_per_v: 3000
+    prop_diameter_m: 0.1016 # read from the name "4023" = 4.0 in diameter, 2.3 in pitch; 4 in = 0.1016 m
+    test:
+      cells: 4
+      points: # [throttle, thrust N, current A]; published thrust in gf in the comments
+        - [0.50, 2.7569, 4.94] # 281.13 gf, 15.91 V
+        - [0.55, 3.2372, 6.34] # 330.10 gf, 15.87 V
+        - [0.60, 3.7524, 7.73] # 382.64 gf, 15.84 V
+        - [0.65, 4.3195, 9.12] # 440.47 gf, 15.80 V
+        - [0.70, 4.7043, 10.41] # 479.70 gf, 15.78 V
+        - [0.75, 5.3430, 12.36] # 544.83 gf, 15.74 V
+        - [0.80, 5.9766, 14.45] # 609.44 gf, 15.69 V
+        - [0.85, 6.3761, 16.19] # 650.18 gf, 15.66 V
+        - [0.90, 6.8221, 18.29] # 695.66 gf, 15.61 V
+        - [0.95, 7.2316, 20.73] # 737.42 gf, 15.57 V
+        - [1.00, 8.7282, 25.46] # 890.03 gf, 15.51 V
+    sources:
+      - { url: "https://www.ligpower.com/product/f2004-kv3000-fpv-motor.html", retrieved: "2026-12-18" }
+    notes:
+      - Published by LIGPOWER, which sells the T-Motor and T-Hobby brands, as "T-HOBBY F2004 FPV 3-5 Inch Cinewhoop Motor". T-Motor's own store page could not be read. The page says the data "is for reference only".
+      - All 11 rows of the 4S table with this propeller. Each row has its own measured voltage (15.91 V falling to 15.51 V under load), RPM and power; power equals voltage times current within 0.11 % in every row, so the rows belong to one test.
+      - Thrust jumps from 737 gf at 95 % to 890 gf at 100 %, in every table on the page, probably the ESC's throttle mapping near full. ArduPilot's default Q_M_SPIN_MAX 0.95 never commands the 100 % row.
+      - The page gives no maker, blade count, diameter or pitch for "GF4023"; the diameter is read from the name (Gemfan's naming). The propeller's mass is not published.
+      - The page also gives "Φ24.3 × 17.25 mm" without saying which is which, so no size is stored.

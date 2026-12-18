@@ -1,49 +1,77 @@
-# Example aircraft: a 52 cm X-wing tailsitter with four 5" propellers on 4S. The skeleton follows the
-# hand-written model of the closed-loop hover test (packages/host/src/xwing-tailsitter.ts). Battery
-# and propulsion are snapshots from packages/catalog/data. The flight controller's mass and every
-# free mount position are illustrative placeholders, not measurements.
+# Example aircraft: a 70 cm X-wing tailsitter of about 1.1 kg with four 4" propellers on 4S, flown
+# by the closed-loop hover test (packages/host/src/hover-sitl.test.ts). Battery and propulsion are
+# snapshots from packages/catalog/data. The flight controller's mass, the free mount positions and
+# the whole `structure` block are illustrative placeholders, not measurements.
 format: drone-sim/aircraft
 version: 1
 name: x-wing-tailsitter
 skeleton:
   template: x-wing-tailsitter
   params:
-    span_m: 0.52
-    root_chord_m: 0.12
-    tip_chord_m: 0.08
+    span_m: 0.7
+    root_chord_m: 0.16
+    tip_chord_m: 0.11
     x_angle_deg: 90
-    motor_radius_m: 0.16
+    motor_radius_m: 0.2
     motor_setback_m: 0.03
     wing_setback_m: 0.08
 parts:
   battery:
-    catalog: tattu-4s-1550-45c
+    catalog: tattu-4s-1800-75c
     kind: battery
-    mass_kg: 0.178
-    size_m: [0.072, 0.036, 0.033]
-    capacity_ah: 1.55
+    mass_kg: 0.202
+    size_m: [0.106, 0.036, 0.025]
+    capacity_ah: 1.8
     cells: 4
     nominal_voltage_v: 14.8
-    discharge_c: 45
+    discharge_c: 75
   motor:
-    catalog: xteam-xto2306-2450kv-5045x3
+    catalog: tmotor-f2004-3000kv-gf4023
     kind: propulsion
-    mass_kg: 0.033
-    kv_rpm_per_v: 2450
-    prop_diameter_m: 0.127
+    mass_kg: 0.0164
+    kv_rpm_per_v: 3000
+    prop_diameter_m: 0.1016
     test:
       cells: 4
       points:
-        - [1, 13.4547, 43.54]
+        - [0.5, 2.7569, 4.94]
+        - [0.55, 3.2372, 6.34]
+        - [0.6, 3.7524, 7.73]
+        - [0.65, 4.3195, 9.12]
+        - [0.7, 4.7043, 10.41]
+        - [0.75, 5.343, 12.36]
+        - [0.8, 5.9766, 14.45]
+        - [0.85, 6.3761, 16.19]
+        - [0.9, 6.8221, 18.29]
+        - [0.95, 7.2316, 20.73]
+        - [1, 8.7282, 25.46]
   flight_controller: # placeholder, no product
     kind: component
     mass_kg: 0.02
 mounts:
-  - { id: bat, part: battery, position_m: [-0.1, 0, 0], rotation_deg: [0, 0, 0] }
+  - { id: bat, part: battery, position_m: [-0.12, 0, 0], rotation_deg: [0, 0, 0] }
   - { id: fc, part: flight_controller, position_m: [-0.15, 0, 0] }
   - { id: m1, part: motor, slot: motor_1 }
   - { id: m2, part: motor, slot: motor_2 }
   - { id: m3, part: motor, slot: motor_3 }
   - { id: m4, part: motor, slot: motor_4 }
+# Hand-entered until the mass bake exists (#13), which will replace it: printed wings and centre
+# body, spars, motor pods, propellers, ESC, receiver and wiring, everything that is not a part above.
+# Placeholder estimate: wings 0.4 kg as two crossed thin plates of 0.7 m × 0.135 m mean chord,
+# their centroid at x = -0.17 m; the rest 0.41 kg as a 0.25 × 0.06 × 0.06 m box centred at
+# x = -0.12 m. Uniform plates and box (Meriam, Kraige, table D/4), combined about their common CG
+# with the parallel axis theorem:
+#   CG x = (0.4 · -0.17 + 0.41 · -0.12) / 0.81 = -0.1447 → -0.145
+#   Ixx = 2 · 0.2 · 0.7² / 12 + 0.41 · (0.06² + 0.06²) / 12 = 0.016333 + 0.000246 → 0.0166
+#   Iyy = Izz = 2 · (0.2 · 0.7² / 24 + 0.2 · 0.135² / 12) + 0.41 · (0.25² + 0.06²) / 12
+#             + 0.4 · 0.0253² + 0.41 · 0.0247² = 0.008775 + 0.002258 + 0.000506 → 0.0115
+# (a plate at ±45° in the y-z plane adds half its m·L²/12 about y and about z).
+structure:
+  mass_kg: 0.81
+  cg_m: [-0.145, 0, 0]
+  inertia_kg_m2:
+    - [0.0166, 0, 0]
+    - [0, 0.0115, 0]
+    - [0, 0, 0.0115]
 firmware:
   profile: ardupilot-copter-tailsitter

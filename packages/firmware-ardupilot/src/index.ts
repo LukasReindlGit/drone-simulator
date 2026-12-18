@@ -34,7 +34,9 @@ export {
 export { FakeFirmware, type FakeFirmwareOptions, type FakeReply } from "./fake-firmware.js";
 export { encodeReply, MAX_RC_CHANNELS } from "./json-reply.js";
 export {
+  type FirmwareExit,
   type FirmwareFrame,
+  type FirmwareInstance,
   type FirmwareLink,
   LinkClosedError,
   type LinkEvent,
@@ -65,4 +67,5 @@ export {
   SERVO_MAGIC_32,
   type ServoPacket,
 } from "./servo-packet.js";
+export { type SitlDockerOptions, sitlDockerArgs } from "./sitl-docker.js";
 export { type Datagram, type DatagramTransport, openUdpTransport } from "./transport.js";

@@ -1,4 +1,4 @@
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { describe, expect, test } from "vitest";
 import {
   crcX25,
@@ -166,5 +166,29 @@ describe("MavlinkStatusClient", () => {
       client.close();
       await new Promise((r) => server.close(r));
     }
+  });
+
+  test("`closed` tells a close from the other side (SITL gone) from our own close", async () => {
+    const server = createServer((socket) => socket.end());
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    try {
+      const dropped = await MavlinkStatusClient.connect("127.0.0.1", address.port);
+      expect(await dropped.closed).toEqual({ byUs: false });
+      dropped.close();
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+    const sockets: Socket[] = [];
+    const held = createServer((s) => sockets.push(s));
+    await new Promise<void>((resolve) => held.listen(0, "127.0.0.1", resolve));
+    const heldAddress = held.address();
+    if (heldAddress === null || typeof heldAddress === "string") throw new Error("no port");
+    const ours = await MavlinkStatusClient.connect("127.0.0.1", heldAddress.port);
+    ours.close();
+    expect(await ours.closed).toEqual({ byUs: true });
+    for (const s of sockets) s.destroy();
+    await new Promise((r) => held.close(r));
   });
 });

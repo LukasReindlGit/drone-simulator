@@ -166,12 +166,22 @@ export class MavlinkStatusClient {
     armChanges: 0,
   };
   private readonly parser = new MavlinkParser();
+  /**
+   * Resolves when the connection has closed, by `close()` or from the other side. ArduPilot SITL
+   * keeps its MAVLink TCP connection open while it runs, so a close we did not ask for means the
+   * SITL process is gone: the operating system closes a dead process's sockets.
+   */
+  readonly closed: Promise<{ byUs: boolean }>;
+  private closing = false;
 
   private constructor(private readonly socket: Socket) {
     socket.on("data", (d: Buffer) => {
       for (const m of this.parser.push(d)) this.onMessage(m);
     });
     socket.on("error", () => {});
+    this.closed = new Promise((resolve) => {
+      socket.once("close", () => resolve({ byUs: this.closing }));
+    });
   }
 
   static connect(host: string, port: number, timeoutMs = 10_000): Promise<MavlinkStatusClient> {
@@ -193,6 +203,7 @@ export class MavlinkStatusClient {
   }
 
   close(): void {
+    this.closing = true;
     this.socket.destroy();
   }
 

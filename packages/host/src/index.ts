@@ -2,8 +2,12 @@
 export {
   type ContactReport,
   CRASH_GEAR_SPEED_MPS,
+  type CrashEvent,
+  type CrashThresholds,
   contactReports,
   crashReason,
+  DEFAULT_CRASH_THRESHOLDS,
+  detectCrash,
 } from "./crash.js";
 export {
   compileExampleAircraft,
@@ -17,6 +21,15 @@ export {
   runFreeRun,
 } from "./free-run.js";
 export {
+  type Clock,
+  MAX_LAG_MS,
+  MIN_SLEEP_MS,
+  Pacer,
+  type PacingMode,
+  RTF_WINDOW_MS,
+  SYSTEM_CLOCK,
+} from "./pacing.js";
+export {
   type CheckPart,
   type HoverPhase,
   HoverScript,
@@ -24,4 +37,34 @@ export {
   type PilotSource,
   type StickCheck,
 } from "./pilot.js";
+export {
+  type EventRecord,
+  FlightRecorder,
+  type FrameRecord,
+  fileLogSink,
+  type HeaderRecord,
+  type LogRecord,
+  type LogSink,
+  MemoryLogSink,
+  sha256Hex,
+} from "./recorder.js";
+export {
+  checkSanity,
+  DEFAULT_FIRST_FRAME_TIMEOUT_MS,
+  DEFAULT_SANITY_LIMITS,
+  type FailureKind,
+  type FirmwareLauncher,
+  type Flight,
+  type SanityLimits,
+  Session,
+  type SessionFailure,
+  type SessionOptions,
+  type SessionState,
+} from "./session.js";
+export {
+  DockerSitlLauncher,
+  type DockerSitlLauncherOptions,
+  type SupervisedProcess,
+  superviseProcess,
+} from "./sitl-launcher.js";
 export { XWING_REST_HEIGHT_M, XWING_SPAWN, XWING_TAILSITTER } from "./xwing-tailsitter.js";

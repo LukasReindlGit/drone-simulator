@@ -55,6 +55,28 @@ export interface FirmwareLink {
   close(): Promise<void>;
 }
 
+/** How a firmware process ended. */
+export interface FirmwareExit {
+  /** Exit code, if the process exited on its own. */
+  code: number | null;
+  /** Signal that ended the process, if one did. */
+  signal: string | null;
+  /** What was observed, for the log and the UI. */
+  detail: string;
+}
+
+/**
+ * One running firmware: its link, and the process behind it (docs/07-architecture.md section 8:
+ * the session watches both). The session's launcher starts it from a parameter set.
+ */
+export interface FirmwareInstance {
+  link: FirmwareLink;
+  /** Resolves once the firmware process has ended, for whatever reason. Never rejects. */
+  exited: Promise<FirmwareExit>;
+  /** Stops the firmware and closes the link. Safe to call more than once. */
+  stop(): Promise<void>;
+}
+
 /** Thrown when a reply would carry NaN or ±Infinity. Nothing is sent. */
 export class NonFiniteValueError extends Error {
   constructor(

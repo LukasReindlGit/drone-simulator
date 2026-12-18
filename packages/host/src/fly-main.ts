@@ -6,9 +6,14 @@
 //   DRONE_SIM_HOST     address the gateway listens on, default 127.0.0.1
 //   DRONE_SIM_PORT     its port, default 8080
 //   DRONE_SIM_LOG_DIR  keep a flight log per flight there (about 12 MB per minute); default none
+//   DRONE_SIM_BASE_PATH  URL path prefix, e.g. /sim/ behind a reverse proxy; default /
+//   DRONE_SIM_REMOTE   1: remote mode (#28), login required; then also, from auth.ts:
+//     DRONE_SIM_PASSWORD_FILE or DRONE_SIM_PASSWORD, DRONE_SIM_ORIGIN, DRONE_SIM_TRUSTED_PROXY_HEADER.
+//     Without a password the host refuses to start.
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileAircraft } from "@drone-sim/design";
+import { Auth, remoteConfigFromEnv } from "./auth.js";
 import { loadExampleAircraft } from "./example-aircraft.js";
 import { ExternalSitlLauncher } from "./external-sitl.js";
 import { FlyHost, RESET_EXIT_CODE } from "./fly.js";
@@ -21,6 +26,8 @@ const discard: LogSink = { write() {}, close: async () => {} };
 
 async function main(): Promise<number> {
   const env = process.env;
+  // Remote mode is checked first: without a password nothing starts.
+  const remote = env.DRONE_SIM_REMOTE === "1" ? remoteConfigFromEnv(env) : undefined;
   const loaded = loadExampleAircraft();
   const { model } = compileAircraft(loaded);
   const launcher = new ExternalSitlLauncher({
@@ -44,7 +51,24 @@ async function main(): Promise<number> {
             join(logDir, `flight-${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`),
           ),
     log: (line) => console.log(line),
+    ...(env.DRONE_SIM_BASE_PATH === undefined ? {} : { basePath: env.DRONE_SIM_BASE_PATH }),
+    ...(remote === undefined
+      ? {}
+      : {
+          remote: {
+            auth: new Auth(remote.password),
+            origin: remote.origin,
+            ...(remote.trustedProxyHeader === undefined
+              ? {}
+              : { trustedProxyHeader: remote.trustedProxyHeader }),
+          },
+        }),
   });
+  if (remote !== undefined) {
+    console.log(
+      `fly: remote mode: login required, origin ${remote.origin}, client address from ${remote.trustedProxyHeader ?? "the connection"}`,
+    );
+  }
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => host.end("stop"));
   }

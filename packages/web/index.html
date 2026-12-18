@@ -5,110 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <link rel="icon" href="data:," />
     <title>Drone simulator</title>
-    <style>
-      /* The colours (--panel-solid, --text, --muted, --good, --warn, --bad, --accent, --sky,
-         --horizon) come from the palette in src/theme.ts, set by main.ts: no colour is written
-         here (docs/09-art-direction.md). Rounded panels, a bold rounded sans-serif from the
-         system (bundling a freely licensed font is a follow-up: #29). */
-      :root {
-        --panel: color-mix(in srgb, var(--panel-solid) 88%, transparent);
-        --soft: color-mix(in srgb, var(--muted) 18%, var(--panel-solid));
-        --radius: 16px;
-      }
-      html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--horizon); color: var(--text);
-        font: 600 14px/1.35 ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Arial Rounded MT Bold", system-ui, sans-serif; }
-      #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-      .panel { position: fixed; background: var(--panel); border-radius: var(--radius); padding: 10px 14px;
-        box-shadow: 0 4px 0 color-mix(in srgb, var(--text) 18%, transparent);
-        border: 2px solid color-mix(in srgb, var(--text) 12%, transparent); }
-
-      /* Flight data, top left. */
-      #hud { top: 12px; left: 12px; min-width: 190px; font-variant-numeric: tabular-nums; }
-      #hud .big { display: grid; grid-template-columns: auto auto; gap: 0 14px; align-items: baseline; }
-      #hud .big dt { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
-      #hud .big dd { margin: 0; font-size: 24px; font-weight: 800; text-align: right; }
-      #hud .badges { display: flex; gap: 6px; margin: 8px 0 6px; flex-wrap: wrap; }
-      .badge { border-radius: 999px; padding: 2px 10px; font-weight: 800; background: var(--soft); }
-      body[data-armed="true"] #hud-armed { background: var(--accent); color: var(--panel-solid); }
-      #hud-mode { background: var(--sky); color: var(--panel-solid); }
-      #hud .small { display: grid; grid-template-columns: auto auto; gap: 0 12px; font-size: 12px; color: var(--muted); margin: 0; }
-      #hud .small dd { margin: 0; text-align: right; color: var(--text); }
-
-      /* What to do next, bottom centre, between the throttle and the camera panels. */
-      #hud-hint { bottom: 12px; left: 50%; transform: translateX(-50%); width: max-content;
-        max-width: max(200px, calc(100vw - 560px));
-        text-align: center; font-size: 16px; font-weight: 800; }
-      body[data-ready="true"]:not([data-armed="true"]) #hud-hint { background: var(--good); color: var(--panel-solid); }
-      body[data-session="crashed"] #hud-hint, body[data-session="failed"] #hud-hint { background: var(--bad); color: var(--panel-solid); }
-
-      /* Keys, right. */
-      #pilot { top: 12px; right: 12px; max-width: 330px; }
-      #pilot h2 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 800; }
-      #pilot table { border-collapse: collapse; font-size: 12.5px; }
-      #pilot td { padding: 2px 6px 2px 0; vertical-align: middle; }
-      #pilot td.pad { color: var(--muted); font-size: 11px; }
-      kbd { display: inline-block; min-width: 18px; padding: 1px 6px; border-radius: 7px; text-align: center;
-        background: var(--panel-solid); border: 2px solid var(--text); border-bottom-width: 4px; font: inherit; font-weight: 800; }
-      #pilot .row { display: flex; gap: 6px; margin: 8px 0 0; flex-wrap: wrap; }
-      #pilot button { font: inherit; font-weight: 800; color: var(--text); background: var(--panel-solid); border: 2px solid var(--text);
-        border-radius: 12px; padding: 6px 12px; min-height: 36px; cursor: pointer; }
-      #pilot button[data-active="true"] { background: var(--sky); color: var(--panel-solid); border-color: var(--sky); }
-      #pilot #pilot-arm[data-active="true"] { background: var(--accent); border-color: var(--accent); }
-
-      /* Throttle, bottom left. */
-      #throttle { bottom: 12px; left: 12px; display: flex; gap: 10px; align-items: flex-end; }
-      #throttle .gauge { position: relative; width: 22px; height: 120px; border-radius: 11px; background: var(--soft); overflow: hidden;
-        border: 2px solid var(--text); }
-      #throttle-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--accent); }
-      #throttle .gauge::after { content: ""; position: absolute; left: 0; right: 0; bottom: 50%; border-top: 2px dashed var(--text); }
-      #throttle .label { font-size: 12px; color: var(--muted); }
-      #throttle-text { font-size: 20px; font-weight: 800; color: var(--text); }
-
-      /* Camera, bottom right. */
-      #camera { bottom: 12px; right: 12px; }
-
-      /* Touch controls (#26). Chunky, rounded, high contrast, like the other panels. Nothing on the
-         page scrolls, zooms, pulls to refresh or selects while they are on. */
-      body[data-touch="true"] { touch-action: none; user-select: none; -webkit-user-select: none;
-        -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; position: fixed; width: 100%; }
-      #touch[hidden] { display: none; }
-      #touch { position: fixed; inset: 0; pointer-events: none; }
-      #touch .zone, #touch-buttons, #touch-top { pointer-events: auto; }
-      #touch .zone { position: fixed; top: 0; bottom: 0; width: 40%; touch-action: none; }
-      #touch-left { left: 0; }
-      #touch-right { right: 0; }
-      #touch .stick { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
-      #touch .stick::before { content: ""; position: absolute; width: 150px; height: 150px; left: -75px; top: -75px;
-        border-radius: 50%; background: color-mix(in srgb, var(--panel-solid) 40%, transparent);
-        border: 4px solid var(--text); box-shadow: 0 4px 0 color-mix(in srgb, var(--text) 18%, transparent); }
-      #touch .knob { position: absolute; width: 68px; height: 68px; left: -34px; top: -34px; border-radius: 50%;
-        background: var(--panel-solid); border: 4px solid var(--text); border-bottom-width: 8px; }
-      #touch .stick[data-active="true"] .knob { background: var(--accent); }
-      #touch .label { position: absolute; left: 0; top: 96px; transform: translateX(-50%); font-size: 12px;
-        font-weight: 800; color: var(--text); text-shadow: 0 0 4px var(--panel-solid), 0 0 4px var(--panel-solid); white-space: nowrap; }
-      /* Arm and mode buttons: bottom centre, between the thumbs. */
-      #touch-buttons { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); display: grid;
-        grid-template-columns: repeat(3, 1fr); gap: 8px; width: max-content; max-width: 30vw; }
-      #touch-buttons button, #touch-top button, #touch-toggle { font: inherit; font-weight: 800; color: var(--text);
-        background: var(--panel-solid); border: 3px solid var(--text); border-bottom-width: 6px; border-radius: 16px;
-        min-width: 56px; min-height: 56px; padding: 4px 10px; touch-action: manipulation; cursor: pointer; }
-      #touch-buttons button[data-active="true"] { background: var(--good); color: var(--panel-solid); border-color: var(--good); }
-      #touch-buttons #touch-arm { grid-column: span 2; }
-      #touch-buttons #touch-arm[data-active="true"] { background: var(--accent); border-color: var(--accent); }
-      #touch-top { position: fixed; top: 12px; right: 12px; display: flex; gap: 8px; }
-      #touch-toggle { position: fixed; bottom: 64px; right: 12px; min-height: 36px; min-width: 0; border-width: 2px;
-        border-bottom-width: 4px; border-radius: 12px; z-index: 5; }
-      body[data-touch="true"] #touch-toggle { top: 80px; bottom: auto; }
-      #touch-rotate { display: none; position: fixed; inset: 0; z-index: 10; background: var(--panel-solid);
-        align-items: center; justify-content: center; text-align: center; font-size: 28px; font-weight: 800; padding: 24px; }
-      @media (orientation: portrait) { body[data-touch="true"] #touch-rotate { display: flex; } }
-      /* On a phone the panels shrink to what a pilot reads at a glance. */
-      body[data-touch="true"] #pilot, body[data-touch="true"] #throttle, body[data-touch="true"] #camera,
-      body[data-touch="true"] #hud .small { display: none; }
-      body[data-touch="true"] #hud { top: 8px; left: 8px; min-width: 150px; padding: 6px 10px; }
-      body[data-touch="true"] #hud .big dd { font-size: 20px; }
-      body[data-touch="true"] #hud-hint { top: 8px; bottom: auto; max-width: calc(100vw - 460px); font-size: 14px; padding: 6px 10px; }
-    </style>
+    <!-- No inline style or script (the host's Content-Security-Policy, #28): the style is
+         src/style.css, imported by src/main.ts. All URLs are relative, so the page works under a
+         path prefix such as /sim/. -->
   </head>
   <body>
     <canvas id="view"></canvas>
@@ -139,6 +38,10 @@
         <button type="button" data-mode="1">QLOITER</button>
         <button type="button" data-mode="2">QLAND</button>
       </div>
+      <!-- Shown when the host asks for a login (remote mode, #28). -->
+      <form class="row" id="logout" method="post" action="logout" hidden>
+        <button id="logout-button" type="submit">Log out</button>
+      </form>
     </div>
     <div id="throttle" class="panel">
       <div class="gauge"><div id="throttle-fill"></div></div>
@@ -151,11 +54,12 @@
       <div id="touch-top">
         <button id="touch-camera" type="button">Cam</button>
         <button id="touch-reset" type="button">Reset</button>
+        <button id="touch-logout" type="submit" form="logout" hidden>Log out</button>
       </div>
       <div id="touch-buttons">
         <button id="touch-arm" type="button">Arm</button>
         <button id="touch-disarm" type="button">Off</button>
-        <div id="touch-modes" style="display: contents">
+        <div id="touch-modes">
           <button type="button" data-mode="0">Hover</button>
           <button type="button" data-mode="1">Loiter</button>
           <button type="button" data-mode="2">Land</button>
@@ -164,6 +68,6 @@
       <div id="touch-rotate">Turn your phone sideways to fly</div>
     </div>
     <button id="touch-toggle" type="button">Touch controls</button>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

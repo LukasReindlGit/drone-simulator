@@ -13,7 +13,7 @@ import {
 import { QUAD, QUAD_HOVER_COMMAND, QUAD_TOUCHDOWN_DOWN_M, TAILSITTER } from "./test-models.js";
 
 const g = STANDARD_GRAVITY_MPS2;
-const NO_GRAVITY: Environment = { gravityMps2: 0 };
+const NO_GRAVITY: Environment = { ...STANDARD_ENVIRONMENT, gravityMps2: 0 };
 /** Well clear of the ground. */
 const UP_HIGH: Vec3 = [0, 0, -10];
 const PITCH_UP_90 = quatFromAxisAngle([0, 1, 0], Math.PI / 2);
@@ -330,7 +330,7 @@ describe("contract checks", () => {
   test("a non-finite force names its source", () => {
     const physics = new RigidBodyPhysics(QUAD);
     physics.reset({ positionNed: [0, 0, -10] }, STANDARD_ENVIRONMENT);
-    const bad = { gravityMps2: Number.NaN };
+    const bad = { ...STANDARD_ENVIRONMENT, gravityMps2: Number.NaN };
     expect(() => physics.step(0.01, {}, bad)).toThrow(
       expect.objectContaining({ name: "PhysicsInvalidError", source: "gravity" }),
     );

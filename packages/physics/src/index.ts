@@ -2,10 +2,20 @@
 // Contracts: docs/07-architecture.md section 3.
 
 export type { ActuatorId, Mat3, SimModel, Vec3 } from "@drone-sim/design";
+export {
+  airData,
+  type Coefficients,
+  inducedVelocityMps,
+  interpolateTables,
+  shiftMoment,
+  tableWrench,
+  windToBody,
+} from "./aero.js";
 export type { BatteryState } from "./battery.js";
 export { interpolate } from "./curve.js";
 export {
   type Environment,
+  ISA_SEA_LEVEL_DENSITY_KG_M3,
   STANDARD_ENVIRONMENT,
   STANDARD_GRAVITY_MPS2,
   STICTION_TOLERANCE_MPS,

@@ -1,5 +1,6 @@
-// Headless closed-loop hover (#6, #27): unmodified ArduPlane SITL flies the example X-wing
-// tailsitter, compiled from examples/x-wing-tailsitter/aircraft.yaml, on our physics, motors only,
+// Headless closed-loop hover (#6, #27, #34): unmodified ArduPlane SITL flies the example long-body
+// double-X tailsitter, compiled from examples/x-tail-tailsitter/aircraft.yaml (the motors at the
+// tips of the tail X verify their numbering and spin directions here), on our physics, motors only,
 // with a scripted pilot: arm, climb to 3 m, hover 10 s, check that each stick moves the aircraft
 // the right way, land, disarm.
 //
@@ -47,7 +48,7 @@ function headingDeg(t: TruthState): number {
   return Math.atan2(belly[1], belly[0]) * DEG;
 }
 
-/** The compiled example aircraft (examples/x-wing-tailsitter), as SITL's parameter file assumes. */
+/** The compiled example aircraft (examples/x-tail-tailsitter), as SITL's parameter file assumes. */
 const MODEL = compileExampleAircraft().model;
 const REST_HEIGHT_M = tailsitterRestHeightM(MODEL);
 
@@ -100,7 +101,7 @@ interface CheckResult {
 }
 
 describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane SITL", () => {
-  test("example X-wing tailsitter: arm, climb to 3 m, hover 10 s, stick checks, land, disarm", async () => {
+  test("example double-X tailsitter: arm, climb to 3 m, hover 10 s, stick checks, land, disarm", async () => {
     const model = MODEL;
     const link = await ArduPilotJsonLink.open({
       address: "127.0.0.1",

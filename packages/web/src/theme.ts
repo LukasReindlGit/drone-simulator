@@ -31,6 +31,8 @@ export const PALETTE = {
   // The aircraft: white body, one accent colour found nowhere in the terrain.
   aircraftBody: 0xfafafa,
   aircraftAccent: 0xff8c1a,
+  /** Flaps: a deeper shade of the accent, so they read as parts of their own on either colour. */
+  aircraftFlap: 0xd2570a,
   motor: 0x3b4060,
   prop: 0xe9edf5,
   // Lines and shadows: never black, a dark blue-violet.

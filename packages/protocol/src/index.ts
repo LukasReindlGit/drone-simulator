@@ -3,6 +3,8 @@ export {
   type AircraftMessage,
   type BrowserMessage,
   encodeMessage,
+  type FlapShape,
+  type FuselageShape,
   type HostMessage,
   type Message,
   type MotorShape,

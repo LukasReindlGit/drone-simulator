@@ -1,4 +1,4 @@
-// A mocked gamepad flies the example X-wing tailsitter on ArduPlane SITL through the real web app
+// A mocked gamepad flies the example tailsitter on ArduPlane SITL through the real web app
 // (headless Chromium), the gateway and the session (#11): arm, take off, hover, switch the flight
 // mode on a button, then the pilot link is lost and ArduPilot's own failsafe decides what happens.
 //
@@ -133,7 +133,7 @@ describe.skipIf(process.env.SITL_GAMEPAD !== "1" || process.env.DRONE_SIM_CHROMI
           if (t.timeS > LIMIT_S) session?.stop();
         },
       });
-      gateway.setAircraft(describeAircraft("x-wing-tailsitter", loaded.skeleton, model));
+      gateway.setAircraft(describeAircraft(loaded.aircraft.name, loaded.skeleton, model));
       const { url } = await gateway.start();
       const statusTimer = setInterval(() => {
         const s = launcher.mav?.status;

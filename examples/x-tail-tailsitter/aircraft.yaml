@@ -1,0 +1,95 @@
+# Example aircraft: the long-body double-X tailsitter of docs/10-airframe-concept.md, 45 cm long
+# with a 50 cm main X wing, about 1.0 kg, four 4" propellers on 4S at the tips of the tail X. The
+# aircraft scripts/fly.sh flies and the closed-loop hover test (packages/host/src/hover-sitl.test.ts)
+# checks. Battery and propulsion are snapshots from packages/catalog/data. The flight controller's
+# mass, the free mount positions and the whole `structure` block are illustrative placeholders, not
+# measurements. The proportions are the template's starting values for the 40-60 cm class.
+format: drone-sim/aircraft
+version: 1
+name: x-tail-tailsitter
+skeleton:
+  template: x-tail-tailsitter
+  params:
+    body_length_m: 0.45
+    body_diameter_m: 0.12
+    wing_span_m: 0.5
+    wing_root_chord_m: 0.12
+    wing_tip_chord_m: 0.07
+    wing_sweep_deg: 20
+    wing_x_angle_deg: 90
+    wing_position: 0.5
+    tail_span_m: 0.26
+    tail_chord_m: 0.06
+    tail_x_angle_deg: 90
+    tail_flap_chord_fraction: 0.35
+parts:
+  battery:
+    catalog: tattu-4s-1800-75c
+    kind: battery
+    mass_kg: 0.202
+    size_m: [0.106, 0.036, 0.025]
+    capacity_ah: 1.8
+    cells: 4
+    nominal_voltage_v: 14.8
+    discharge_c: 75
+  motor:
+    catalog: tmotor-f2004-3000kv-gf4023
+    kind: propulsion
+    mass_kg: 0.0164
+    kv_rpm_per_v: 3000
+    prop_diameter_m: 0.1016
+    test:
+      cells: 4
+      points:
+        - [0.5, 2.7569, 4.94]
+        - [0.55, 3.2372, 6.34]
+        - [0.6, 3.7524, 7.73]
+        - [0.65, 4.3195, 9.12]
+        - [0.7, 4.7043, 10.41]
+        - [0.75, 5.343, 12.36]
+        - [0.8, 5.9766, 14.45]
+        - [0.85, 6.3761, 16.19]
+        - [0.9, 6.8221, 18.29]
+        - [0.95, 7.2316, 20.73]
+        - [1, 8.7282, 25.46]
+  flight_controller: # placeholder, no product
+    kind: component
+    mass_kg: 0.02
+mounts:
+  # The battery lies along the fuselage, ahead of the main wing's root chord (x -0.165 .. -0.285).
+  - { id: bat, part: battery, position_m: [-0.17, 0, 0], rotation_deg: [0, 0, 0] }
+  - { id: fc, part: flight_controller, position_m: [-0.26, 0, 0] }
+  - { id: m1, part: motor, slot: motor_1 }
+  - { id: m2, part: motor, slot: motor_2 }
+  - { id: m3, part: motor, slot: motor_3 }
+  - { id: m4, part: motor, slot: motor_4 }
+# Hand-entered until the mass bake exists (#13), which will replace it: everything that is not a
+# part above. Placeholder estimate, four pieces (x of each piece's centroid, m):
+#   fuselage 0.25 kg, a thin round shell 0.45 m long, radius 0.06 m, at x = -0.225;
+#   main X wing 0.24 kg, as two crossed thin plates of 0.5 m span and 0.095 m mean chord (the
+#     panels really start at the body surface: a named simplification), at x = -0.245, the
+#     mid-chord at the trapezoid's spanwise centroid (c_r + 2·c_t) / (3·(c_r + c_t)) = 0.456;
+#   tail X with its flaps, motor pods and propellers 0.07 kg, two crossed plates of 0.26 m span
+#     and 0.06 m chord, at x = -0.42;
+#   ESC, receiver, wiring and fasteners 0.15 kg, a 0.15 × 0.05 × 0.05 m box at x = -0.30.
+# Thin shell, plates and box from Meriam, Kraige, table D/4, combined about their common CG with
+# the parallel axis theorem (d = piece x - CG x):
+#   mass 0.25 + 0.24 + 0.07 + 0.15 = 0.71 kg
+#   CG x = (0.25 · -0.225 + 0.24 · -0.245 + 0.07 · -0.42 + 0.15 · -0.30) / 0.71 = -0.2668 → -0.267
+#   Ixx = 0.25 · 0.06² + 2 · 0.12 · 0.5² / 12 + 2 · 0.035 · 0.26² / 12 + 0.15 · (0.05² + 0.05²) / 12
+#       = 0.0009 + 0.005 + 0.000394 + 0.0000625 = 0.006357 → 0.0064
+#   Iyy = Izz = 0.25 · (0.06² / 2 + 0.45² / 12) + 0.25 · 0.042²
+#             + 2 · (0.12 · 0.5² / 24 + 0.12 · 0.095² / 12) + 0.24 · 0.022²
+#             + 2 · (0.035 · 0.26² / 24 + 0.035 · 0.06² / 12) + 0.07 · 0.153²
+#             + 0.15 · (0.15² + 0.05²) / 12 + 0.15 · 0.033²
+#             = 0.005110 + 0.002797 + 0.001857 + 0.000476 = 0.010239 → 0.0102
+# (a plate at ±45° in the y-z plane adds half its m·L²/12 about y and about z).
+structure:
+  mass_kg: 0.71
+  cg_m: [-0.267, 0, 0]
+  inertia_kg_m2:
+    - [0.0064, 0, 0]
+    - [0, 0.0102, 0]
+    - [0, 0, 0.0102]
+firmware:
+  profile: ardupilot-copter-tailsitter

@@ -53,7 +53,7 @@ function makeHost(status: () => FirmwareStatus | undefined, launcher = motorsOff
     staticDir: dir,
     host: "127.0.0.1",
     port: 0,
-    name: "x-wing-tailsitter",
+    name: "x-tail-tailsitter",
     skeleton: loadExampleAircraft().skeleton,
     model,
     launcher,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   encodeMessage,
+  type FlapShape,
   type Message,
   PROTOCOL_VERSION,
   ProtocolError,
@@ -73,6 +74,26 @@ describe("protocol v1", () => {
     expect(parseMessage(encodeMessage(reset))).toEqual(reset);
   });
 
+  test("an aircraft's fuselage and flaps (#34) survive encode and parse; both are optional", () => {
+    const flap: FlapShape = {
+      id: "flap_1",
+      wing: "wing_1",
+      root_le: [-0.1, 0, 0],
+      root_te: [-0.2, 0, 0],
+      tip_le: [-0.15, 0.1, 0.2],
+      tip_te: [-0.2, 0.1, 0.2],
+    };
+    const full = {
+      ...AIRCRAFT,
+      fuselage: { nose: [0, 0, 0], tail: [-0.45, 0, 0], diameter: 0.12 },
+      flaps: [flap],
+    } as Message;
+    expect(parseMessage(encodeMessage(full))).toEqual(full);
+    const parsed = parseMessage(encodeMessage(AIRCRAFT));
+    expect(parsed).not.toHaveProperty("fuselage");
+    expect(parsed).not.toHaveProperty("flaps");
+  });
+
   test("the architecture's example state message parses", () => {
     const text =
       '{ "v": 1, "type": "state", "t": 12.3025, "pos_ned": [0.1, -0.2, -3.05], "q_ned_frd": [0.7, 0, 0.7, 0], "motors": [0.52, 0.55, 0.51, 0.54], "rtf": 0.99 }';
@@ -112,6 +133,24 @@ describe("protocol v1", () => {
       JSON.stringify({
         ...AIRCRAFT,
         motors: [{ id: "m", pos: [0, 0, 0], axis: [1, 0, 0], spin: 2 }],
+      }),
+    ],
+    [
+      "a fuselage without a diameter",
+      JSON.stringify({ ...AIRCRAFT, fuselage: { nose: [0, 0, 0], tail: [-1, 0, 0] } }),
+    ],
+    [
+      "a fuselage of zero diameter",
+      JSON.stringify({ ...AIRCRAFT, fuselage: { nose: [0, 0, 0], tail: [-1, 0, 0], diameter: 0 } }),
+    ],
+    ["flaps that are not a list", JSON.stringify({ ...AIRCRAFT, flaps: {} })],
+    [
+      "a flap without its wing",
+      JSON.stringify({
+        ...AIRCRAFT,
+        flaps: [
+          { id: "f", root_le: [0, 0, 0], root_te: [0, 0, 0], tip_le: [0, 0, 0], tip_te: [0, 0, 0] },
+        ],
       }),
     ],
   ])("rejects %s", (_, text) => {

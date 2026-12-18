@@ -48,7 +48,7 @@ up to a hover, and kills the container with `docker kill` once the test writes a
 test expects the session to end in `failed(sitl_exited)`.
 
 `scripts/sitl-hover.sh` starts SITL with `params/copter-tailsitter.parm` and `--speedup 100`, then flies
-the example X-wing tailsitter, compiled from `examples/x-wing-tailsitter/aircraft.yaml`, in free-run
+the example long-body double-X tailsitter, compiled from `examples/x-tail-tailsitter/aircraft.yaml`, in free-run
 (`packages/host/src/hover-sitl.test.ts`). The parameter file is what the `ardupilot-copter-tailsitter`
 firmware profile writes for that aircraft; a unit test fails if the two differ. Without a large `--speedup`, SITL paces itself to real time even in lockstep.
 

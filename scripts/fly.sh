@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fly the example X-wing tailsitter in the browser with the keyboard (#22). Needs only Docker.
+# Fly the example tailsitter (examples/x-tail-tailsitter) in the browser with the keyboard (#22). Needs only Docker.
 #
 #   scripts/fly.sh [--port PORT] [--log-dir DIR]
 #

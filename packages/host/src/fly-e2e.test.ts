@@ -335,7 +335,11 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
 
         if (passwordFile !== undefined) {
           // The login survived the host's restart (the reset); now log out: back to the login.
-          await Promise.all([p.waitForURL(`${url}login`), p.click("#logout-button")]);
+          // Two navigations race here (the form's own, and the page's one when the host closes the
+          // socket with "logged out"): one of them may be aborted, so poll the URL.
+          await p.click("#logout-button");
+          for (let i = 0; i < 100 && p.url() !== `${url}login`; i++) await sleep(100);
+          expect(p.url()).toBe(`${url}login`);
           note("logged out");
           await p.goto(url as string);
           expect(p.url()).toBe(`${url}login`);

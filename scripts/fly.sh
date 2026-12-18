@@ -128,8 +128,9 @@ echo "fly: building the web app and the host"
 if ! scripts/node.sh sh -c '
   set -e
   pnpm install --frozen-lockfile
-  pnpm --filter @drone-sim/web build
+  # tsc first: the web app bundles @drone-sim/protocol from its build output (clean checkouts have none).
   pnpm exec tsc --build
+  pnpm --filter @drone-sim/web build
 ' > "$build_log" 2>&1; then
   tail -40 "$build_log" >&2
   die "the web app or the host did not build; full log: $build_log"

@@ -18,7 +18,8 @@ fi
 DRONE_SIM_NODE_IMAGE="$tag" DRONE_SIM_NODE_ENV="$env_pairs" scripts/node.sh sh -c '
   set -e
   pnpm install --frozen-lockfile
-  pnpm --filter @drone-sim/web build
+  # tsc first: the web app bundles @drone-sim/protocol from its build output (clean checkouts have none).
   pnpm exec tsc --build
+  pnpm --filter @drone-sim/web build
   pnpm exec vitest run packages/host/src/gateway-browser.test.ts packages/host/src/touch-browser.test.ts
 '

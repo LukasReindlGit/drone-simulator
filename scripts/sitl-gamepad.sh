@@ -29,8 +29,9 @@ trap cleanup EXIT
 DRONE_SIM_NODE_IMAGE="$tag" scripts/node.sh sh -c '
   set -e
   pnpm install --frozen-lockfile
-  pnpm --filter @drone-sim/web build
+  # tsc first: the web app bundles @drone-sim/protocol from its build output (clean checkouts have none).
   pnpm exec tsc --build
+  pnpm --filter @drone-sim/web build
 '
 
 for flight_case in gamepad-hover browser-loiter; do

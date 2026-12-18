@@ -12,7 +12,7 @@ docker build --quiet --tag "$tag" docker/browser > /dev/null
 env_pairs='DRONE_SIM_CHROMIUM=/usr/bin/chromium'
 if [ $# -ge 1 ]; then
   mkdir -p "$(dirname "$1")"
-  env_pairs="$env_pairs DRONE_SIM_SCREENSHOT=/work/$1"
+  env_pairs="$env_pairs DRONE_SIM_SCREENSHOT=/work/$1 DRONE_SIM_TOUCH_SCREENSHOT=/work/$(dirname "$1")"
 fi
 
 DRONE_SIM_NODE_IMAGE="$tag" DRONE_SIM_NODE_ENV="$env_pairs" scripts/node.sh sh -c '
@@ -20,5 +20,5 @@ DRONE_SIM_NODE_IMAGE="$tag" DRONE_SIM_NODE_ENV="$env_pairs" scripts/node.sh sh -
   pnpm install --frozen-lockfile
   pnpm --filter @drone-sim/web build
   pnpm exec tsc --build
-  pnpm exec vitest run packages/host/src/gateway-browser.test.ts
+  pnpm exec vitest run packages/host/src/gateway-browser.test.ts packages/host/src/touch-browser.test.ts
 '

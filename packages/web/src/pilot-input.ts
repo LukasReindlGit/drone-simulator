@@ -138,7 +138,12 @@ export function keyboardThrottle(throttle: number, down: ReadonlySet<string>, dt
 }
 
 /** Which input is flying the aircraft right now. */
-export type PilotSourceName = "gamepad" | "keyboard";
+export type PilotSourceName = "gamepad" | "keyboard" | "touch";
+
+/** The on-screen sticks (touch-sticks.ts) as `read` takes them: the sticks, and whether a finger is on one. */
+export interface TouchState extends Sticks {
+  active: boolean;
+}
 
 /**
  * Turns gamepads and keys into `PilotInput`, keeping what a radio's switches keep: arm and the mode
@@ -224,10 +229,22 @@ export class PilotController {
    * `navigator.getGamepads()` returned; `dtS` the time since the last read, which the keyboard
    * throttle moves by.
    */
-  read(pads: readonly (GamepadLike | null)[], dtS = 1 / PILOT_RATE_HZ): PilotInput | undefined {
+  read(
+    pads: readonly (GamepadLike | null)[],
+    dtS = 1 / PILOT_RATE_HZ,
+    touch?: TouchState,
+  ): PilotInput | undefined {
     const pad = pads.find((p) => p?.connected && p.mapping === "standard");
     let sticks: Sticks;
-    if (pad !== undefined && pad !== null) {
+    if (pad === undefined && this.source === "gamepad") this.padLost = true;
+    if (pad === undefined && touch !== undefined && (!this.padLost || touch.active)) {
+      // The on-screen sticks fly when the pilot switched them on and no gamepad is connected. After
+      // a lost gamepad they take over only once a finger is on a stick: a deliberate act.
+      this.source = "touch";
+      this.padLost = false;
+      this.pressedLast = new Set();
+      sticks = { roll: touch.roll, pitch: touch.pitch, yaw: touch.yaw, throttle: touch.throttle };
+    } else if (pad !== undefined && pad !== null) {
       this.source = "gamepad";
       this.padLost = false;
       const pressed = new Set(pad.buttons.flatMap((b, i) => (b.pressed ? [i] : [])));

@@ -32,6 +32,22 @@ export interface MotorSlot {
   spin: 1 | -1;
 }
 
+/**
+ * Where the servo of a flap goes (#35): a servo part mounted here makes the flap `flapId` an
+ * actuator. Its mass sits at the middle of the hinge line.
+ */
+export interface FlapSlot {
+  id: string;
+  kind: "flap";
+  /** The actuator that drives a servo in this slot, as `FlapActuator.actuatorId`. */
+  actuatorId: string;
+  /** The flap it moves, as `Flap.id`. */
+  flapId: string;
+  positionBody: Vec3;
+}
+
+export type Slot = MotorSlot | FlapSlot;
+
 /** A point of the airframe that can touch the ground, as `ContactPoint` without the material. */
 export interface SkeletonContact {
   /** `gear` is meant to touch the ground, `structure` is not (a crash). */
@@ -48,16 +64,21 @@ export interface Fuselage {
 
 /**
  * A flap on the trailing edge of a wing, as the four corners of its part of the wing: the hinge
- * line takes the place of the leading edge. Shape only so far: nothing moves it yet.
+ * line (root to tip) takes the place of the leading edge. It moves when a servo is mounted in its
+ * slot (`FlapSlot`, #35); without one it stays at neutral.
  */
 export interface Flap extends Wing {
   /** The wing it belongs to, as `Wing.id`. */
   wingId: string;
+  /** The actuator a servo in its slot drives, as `FlapSlot.actuatorId`. */
+  actuatorId: string;
+  /** Chord of the flap over the chord of its wing, from the template. */
+  chordFraction: number;
 }
 
 export interface Skeleton {
   wings: readonly Wing[];
-  slots: readonly MotorSlot[];
+  slots: readonly Slot[];
   contacts: readonly SkeletonContact[];
   /** Left out by templates without a fuselage of their own (the X-wing's small centre pod). */
   fuselage?: Fuselage;
@@ -142,14 +163,16 @@ function expandXWingTailsitter(p: z.infer<typeof xWingParams>): Skeleton {
   );
   return {
     wings,
-    slots: arms.map((arm, i) => ({
-      id: `motor_${i + 1}`,
-      kind: "motor",
-      actuatorId: `motor${i + 1}`,
-      positionBody: at(-p.motor_setback_m, p.motor_radius_m, arm),
-      thrustAxisBody: [1, 0, 0],
-      spin: arm.spin,
-    })),
+    slots: arms.map(
+      (arm, i): MotorSlot => ({
+        id: `motor_${i + 1}`,
+        kind: "motor",
+        actuatorId: `motor${i + 1}`,
+        positionBody: at(-p.motor_setback_m, p.motor_radius_m, arm),
+        thrustAxisBody: [1, 0, 0],
+        spin: arm.spin,
+      }),
+    ),
     // It stands on the four tips' trailing edges. The nose datum and the tips' leading edges must
     // never touch the ground.
     contacts: [
@@ -253,6 +276,8 @@ function expandXTailTailsitter(p: z.infer<typeof xTailParams>): Skeleton {
     (arm, i): Flap => ({
       id: `flap_${i + 1}`,
       wingId: `tail_${i + 1}`,
+      actuatorId: `flap${i + 1}`,
+      chordFraction: p.tail_flap_chord_fraction,
       rootLeadingEdge: tailAt(hinge, radius, arm),
       rootTrailingEdge: tailAt(tailTe, radius, arm),
       tipLeadingEdge: tailAt(hinge, tip, arm),
@@ -262,15 +287,33 @@ function expandXTailTailsitter(p: z.infer<typeof xTailParams>): Skeleton {
 
   return {
     wings: [...wings, ...tail],
-    // The propeller at the tip's leading edge, pulling along the nose.
-    slots: X_ARMS.map((arm, i) => ({
-      id: `motor_${i + 1}`,
-      kind: "motor",
-      actuatorId: `motor${i + 1}`,
-      positionBody: tailAt(tailLe, tip, arm),
-      thrustAxisBody: [1, 0, 0],
-      spin: arm.spin,
-    })),
+    slots: [
+      // The propeller at the tip's leading edge, pulling along the nose.
+      ...X_ARMS.map(
+        (arm, i): MotorSlot => ({
+          id: `motor_${i + 1}`,
+          kind: "motor",
+          actuatorId: `motor${i + 1}`,
+          positionBody: tailAt(tailLe, tip, arm),
+          thrustAxisBody: [1, 0, 0],
+          spin: arm.spin,
+        }),
+      ),
+      // A flap's servo at the middle of its hinge line.
+      ...flaps.map(
+        (f): FlapSlot => ({
+          id: f.id,
+          kind: "flap",
+          actuatorId: f.actuatorId,
+          flapId: f.id,
+          positionBody: [
+            (f.rootLeadingEdge[0] + f.tipLeadingEdge[0]) / 2,
+            (f.rootLeadingEdge[1] + f.tipLeadingEdge[1]) / 2,
+            (f.rootLeadingEdge[2] + f.tipLeadingEdge[2]) / 2,
+          ],
+        }),
+      ),
+    ],
     contacts: [
       ...tail.map((w): SkeletonContact => ({ kind: "gear", positionBody: w.tipTrailingEdge })),
       { kind: "structure", positionBody: [0, 0, 0] },
@@ -328,12 +371,15 @@ export function loadAircraft(text: string): LoadedAircraft {
   const issues: AircraftIssue[] = [];
   const used = new Set<string>();
   aircraft.mounts.forEach((mount, i) => {
+    const kind = aircraft.parts[mount.part]?.kind;
     if (mount.slot === undefined) {
-      // The motor slot gives a rotor its thrust axis, spin and actuator; a free mount has none.
-      if (aircraft.parts[mount.part]?.kind === "propulsion") {
+      // The motor slot gives a rotor its thrust axis, spin and actuator, the flap slot a servo its
+      // flap; a free mount has neither.
+      if (kind === "propulsion" || kind === "servo") {
+        const where = kind === "propulsion" ? "a motor slot" : "a flap slot";
         issues.push({
           path: `mounts[${i}].part`,
-          message: "a part of kind propulsion must be mounted in a motor slot",
+          message: `a part of kind ${kind} must be mounted in ${where}`,
         });
       }
       return;
@@ -346,12 +392,25 @@ export function loadAircraft(text: string): LoadedAircraft {
       issues.push({ path, message: `slot "${slot.id}" is already taken` });
     } else {
       used.add(slot.id);
-      if (slot.kind === "motor" && aircraft.parts[mount.part]?.kind !== "propulsion") {
+      const takes = slot.kind === "motor" ? "propulsion" : "servo";
+      if (kind !== takes) {
         issues.push({
           path: `mounts[${i}].part`,
-          message: `slot "${slot.id}" takes a part of kind propulsion`,
+          message: `slot "${slot.id}" takes a part of kind ${takes}`,
         });
       }
+      if (slot.kind === "flap" && mount.deflection_deg === undefined) {
+        issues.push({
+          path: `mounts[${i}]`,
+          message: `a servo in flap slot "${slot.id}" needs deflection_deg: [min, max]`,
+        });
+      }
+    }
+    if (mount.deflection_deg !== undefined && slot?.kind !== "flap") {
+      issues.push({
+        path: `mounts[${i}].deflection_deg`,
+        message: "only for a servo in a flap slot",
+      });
     }
   });
   if (issues.length > 0) throw new AircraftFileError(issues);

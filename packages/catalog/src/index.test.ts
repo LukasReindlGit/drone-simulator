@@ -24,6 +24,20 @@ test("lists by kind", () => {
   expect(Catalog.parse([FC]).list("component")).toHaveLength(1);
 });
 
+test("a servo part has its speed, positive", () => {
+  const servo = FC.replace("kind: component", "kind: servo\n    speed_s_per_60deg: 0.08");
+  expect(Catalog.parse([servo]).snapshot("fc")).toEqual({
+    catalog: "fc",
+    kind: "servo",
+    mass_kg: 0.01,
+    speed_s_per_60deg: 0.08,
+  });
+  expect(() => Catalog.parse([FC.replace("kind: component", "kind: servo")])).toThrow();
+  expect(() =>
+    Catalog.parse([FC.replace("kind: component", "kind: servo\n    speed_s_per_60deg: 0")]),
+  ).toThrow();
+});
+
 test("rejects duplicate ids, unknown ids, unknown keys and entries without a source", () => {
   expect(() => Catalog.parse([FC, FC])).toThrow('duplicate catalog id "fc"');
   expect(() => Catalog.parse([FC]).get("gps")).toThrow('no catalog part "gps"');

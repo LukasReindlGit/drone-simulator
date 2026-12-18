@@ -37,6 +37,17 @@ const propulsionShape = {
   }),
 };
 
+/**
+ * A servo that drives a control surface (#35), mounted in a flap slot of the skeleton.
+ * `speed_s_per_60deg` is the datasheet's no-load speed: the time for 60° of travel.
+ */
+const servoShape = {
+  kind: z.literal("servo"),
+  mass_kg: positive,
+  size_m: size.optional(),
+  speed_s_per_60deg: positive,
+};
+
 /** Any other part that only contributes mass at its mount (flight controller, GPS, ...). */
 const componentShape = {
   kind: z.literal("component"),
@@ -52,6 +63,7 @@ const snapshotKey = { catalog: z.string().min(1).optional() };
 export const partSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...snapshotKey, ...batteryShape }),
   z.strictObject({ ...snapshotKey, ...propulsionShape }),
+  z.strictObject({ ...snapshotKey, ...servoShape }),
   z.strictObject({ ...snapshotKey, ...componentShape }),
 ]);
 export type Part = z.infer<typeof partSchema>;
@@ -69,6 +81,7 @@ const entryKeys = {
 export const catalogEntrySchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...entryKeys, ...batteryShape }),
   z.strictObject({ ...entryKeys, ...propulsionShape }),
+  z.strictObject({ ...entryKeys, ...servoShape }),
   z.strictObject({ ...entryKeys, ...componentShape }),
 ]);
 export type CatalogEntry = z.infer<typeof catalogEntrySchema>;

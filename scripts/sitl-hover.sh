@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Headless closed-loop hover (#6) on the pinned ArduPlane SITL image (docker/sitl). Needs only Docker.
-# Builds the image (cached after the first build), starts SITL with the copter-tailsitter parameter
+# Bakes the example's aerodynamics (scripts/aero-bake.sh, #15), builds the image (cached after the
+# first build), starts SITL with the copter-tailsitter parameter
 # file the firmware profile writes (docker/sitl/params/copter-tailsitter.parm) and a wiped EEPROM,
 # runs packages/host/src/hover-sitl.test.ts in free-run inside SITL's network namespace (the JSON
 # link on 127.0.0.1:9002, MAVLink status on 127.0.0.1:5760), and stops SITL again. Exit non-zero
@@ -9,6 +10,10 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 name="drone-sim-sitl-hover-$$"
+
+# The hover flies with aerodynamics (#15): bake the example first (read back from its baked/ when
+# the same inputs were baked before; the first run builds docker/aero).
+scripts/aero-bake.sh examples/x-tail-tailsitter
 
 scripts/sitl.sh build
 

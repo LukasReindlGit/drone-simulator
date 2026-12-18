@@ -2,7 +2,8 @@
 // host), a headless Chromium opens the page (beginner mode, the default) and flies with key events
 // only: T takes off (height 2.5 m or more), the arrow keys fly more than 5 m away from the pad, L
 // lands and the motors stop with no crash; then R resets the flight to the pad and C switches the
-// camera. A phone-emulated second test does the same with the Take off and Land buttons and the
+// camera. Between the arrow keys and L (#37): F climbs, tips over and flies as a plane (30 m or
+// more forward, the page's text and key table change), H brings it back to hover. A phone-emulated second test does the same with the Take off and Land buttons and the
 // touch sticks (not in remote mode). Everything asserted is what the page received (`window.__droneSim`, the HUD), not the
 // host's internals.
 //
@@ -345,6 +346,47 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
           30,
         );
 
+        // F: Fly like a plane (#37). It climbs to a safe height first, tips over and flies forward;
+        // the page says so in plain words and the key list changes to the plane's controls.
+        expect(await p.locator("#plane-button").isEnabled()).toBe(true);
+        expect(await p.locator("#hover-button").isVisible()).toBe(false);
+        await tap("KeyF");
+        await waitFor("climbing for the plane", (x) => x.assistPhase === "ascending", 5);
+        expect(await hud("hud-hint")).toBe("Climbing to a safe height first...");
+        await waitFor("tipping over", (x) => x.assistPhase === "tipping", 180);
+        expect(await hud("hud-hint")).toBe("Tipping over...");
+        await waitFor("plane flight", (x) => x.assistPhase === "plane", 60);
+        expect(d?.session?.mode).toBe("CRUISE");
+        expect(await hud("hud-hint")).toBe(
+          "Flying like a plane. Arrows steer, W/S speed up and slow down",
+        );
+        expect(await p.locator("#hover-button").isVisible()).toBe(true);
+        expect(await p.locator("#plane-button").isVisible()).toBe(false);
+        // (textContent: the key list sits in a closed <details>, which has no innerText.)
+        expect(await p.locator("#beginner-mapping").textContent()).toMatch(/Steer left/);
+        const planeStart = d?.lastPosNed;
+        const sinceTipOver = (x: DebugInfo) =>
+          planeStart === undefined || x.lastPosNed === undefined
+            ? 0
+            : Math.hypot(x.lastPosNed[0] - planeStart[0], x.lastPosNed[1] - planeStart[1]);
+        await waitFor("30 m forward as a plane", (x) => sinceTipOver(x) >= 30, 120);
+        const planeAirspeed = Math.hypot(...(d?.lastVelNed ?? [0, 0, 0]));
+        note(`plane flight, ${planeAirspeed.toFixed(1)} m/s`);
+        expect(planeAirspeed).toBeGreaterThan(10);
+        // The chase camera keeps up: still the chase view, the page did not fail.
+        expect(d?.camera).toBe("chase");
+        await sleep(1000);
+        if (screenshot !== undefined) {
+          await p.screenshot({ path: screenshot.replace(/\.png$/, "-plane.png") });
+        }
+        // H: back to hover (QLOITER); the nose comes up and the assist says hovering again.
+        await tap("KeyH");
+        await waitFor("coming back", (x) => x.assistPhase === "returning", 5);
+        expect(await hud("hud-hint")).toBe("Coming back to hover...");
+        await waitFor("hovering again", (x) => x.assistPhase === "hovering", 60);
+        expect(await p.locator("#plane-button").isVisible()).toBe(true);
+        expect(await p.locator("#hover-button").isVisible()).toBe(false);
+
         // L lands gently (QLAND) and the motors stop: no crash from the controls themselves.
         await tap("KeyL");
         await waitFor("landing", (x) => x.assistPhase === "landing", 5);
@@ -352,7 +394,7 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
         await waitFor(
           "landed",
           (x) => (x.heightM ?? 1) < 0.05 && Math.abs(x.lastVelNed?.[2] ?? 1) < 0.05,
-          120,
+          300,
         );
         const landedAt = distance(d?.lastPosNed);
         await waitFor("disarmed", (x) => x.session?.armed === false, 60);
@@ -528,12 +570,41 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
           30,
         );
 
+        // Fly like a plane with the button (#37): the page says so, the sticks are relabelled,
+        // 30 m forward, then the Hover button.
+        expect(await p.locator("#touch-plane").isEnabled()).toBe(true);
+        expect(await p.locator("#touch-hover").isVisible()).toBe(false);
+        await p.locator("#touch-plane").tap();
+        await waitFor("plane flight", (x) => x.assistPhase === "plane", 240);
+        expect(await hud("hud-hint")).toBe(
+          "Flying like a plane. Arrows steer, W/S speed up and slow down",
+        );
+        expect(await p.locator("#touch-hover").isVisible()).toBe(true);
+        expect(await p.locator("#touch-plane").isVisible()).toBe(false);
+        expect(await p.locator("#touch-left-label").innerText()).toBe("SPEED");
+        const planeStart = d?.lastPosNed;
+        await waitFor(
+          "30 m forward as a plane",
+          (x) =>
+            planeStart !== undefined &&
+            x.lastPosNed !== undefined &&
+            Math.hypot(x.lastPosNed[0] - planeStart[0], x.lastPosNed[1] - planeStart[1]) >= 30,
+          120,
+        );
+        await sleep(1000);
+        if (screenshot !== undefined) {
+          await p.screenshot({ path: screenshot.replace(/\.png$/, "-phone-plane.png") });
+        }
+        await p.locator("#touch-hover").tap();
+        await waitFor("hovering again", (x) => x.assistPhase === "hovering", 60);
+        expect(await p.locator("#touch-plane").isVisible()).toBe(true);
+
         await p.locator("#touch-land").tap();
         await waitFor("landing", (x) => x.assistPhase === "landing", 5);
         await waitFor(
           "landed",
           (x) => (x.heightM ?? 1) < 0.05 && Math.abs(x.lastVelNed?.[2] ?? 1) < 0.05,
-          120,
+          300,
         );
         await waitFor("disarmed", (x) => x.session?.armed === false, 60);
         expect(maxHeightM).toBeGreaterThan(2.5);

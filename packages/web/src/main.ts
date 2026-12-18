@@ -13,10 +13,10 @@ import {
 } from "@drone-sim/protocol";
 import { PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { AircraftView } from "./aircraft-view.js";
-import { type AssistObservation, FlightAssist } from "./beginner.js";
-import { type CameraView, cameraGoal, follow, nextView, VIEW_LABEL } from "./camera.js";
+import { type AssistObservation, FlightAssist, isPlanePhase } from "./beginner.js";
+import { type CameraView, cameraGoal, chaseTauS, follow, nextView, VIEW_LABEL } from "./camera.js";
 import { nedToThree } from "./coords.js";
-import { heading, heightAboveGround } from "./flight-data.js";
+import { heading, heightAboveGround, tiltDeg as noseTiltDeg } from "./flight-data.js";
 import { hudText } from "./hud.js";
 import { SnapshotBuffer } from "./interpolation.js";
 import {
@@ -26,6 +26,7 @@ import {
   PILOT_RATE_HZ,
   PilotController,
   PilotMessageFactory,
+  PLANE_MAPPING,
 } from "./pilot-input.js";
 import { type ColorName, css } from "./theme.js";
 import { setOutlineResolution } from "./toon.js";
@@ -172,6 +173,7 @@ function observation(): AssistObservation {
     armed: session?.armed ?? null,
     mode: session?.mode ?? null,
     heightM: debug.heightM,
+    tiltDeg: buffer.latest === undefined ? undefined : noseTiltDeg(buffer.latest.q_ned_frd),
     manualClimb: controller.manualClimb,
   };
 }
@@ -202,6 +204,19 @@ function updateHud(): void {
   for (const button of [beginnerUi.land, touchFlight.land]) {
     button.disabled = assist.phase === "idle" || assist.phase === "landing";
   }
+  // Fly like a plane from the hover; Hover from plane flight and the way to it.
+  const planeNow = isPlanePhase(assist.phase);
+  for (const button of [beginnerUi.plane, touchFlight.plane]) {
+    button.disabled = assist.phase !== "hovering" || !o.flying;
+    button.hidden = planeNow;
+  }
+  for (const button of [beginnerUi.hover, touchFlight.hover]) {
+    button.disabled = !planeNow || assist.phase === "returning";
+    button.hidden = !planeNow;
+  }
+  document.body.dataset.plane = String(assist.phase === "plane" || assist.phase === "tipping");
+  syncBeginnerKeys(planeNow);
+  touchLabels(beginner, planeNow);
   // The first-visit hint stays until the first take-off.
   beginnerUi.first.hidden = seenFirstTakeOff;
   touchFlight.first.hidden = seenFirstTakeOff;
@@ -271,15 +286,33 @@ let seenFirstTakeOff = store.get(SEEN_KEY) === "yes";
 const beginnerUi = {
   takeoff: field("takeoff-button") as HTMLButtonElement,
   land: field("land-button") as HTMLButtonElement,
+  plane: field("plane-button") as HTMLButtonElement,
+  hover: field("hover-button") as HTMLButtonElement,
   first: field("beginner-first"),
   mapping: field("beginner-mapping"),
 };
 const touchFlight = {
   takeoff: field("touch-takeoff") as HTMLButtonElement,
   land: field("touch-land") as HTMLButtonElement,
+  plane: field("touch-plane") as HTMLButtonElement,
+  hover: field("touch-hover") as HTMLButtonElement,
   first: field("touch-first"),
 };
 const advancedToggle = field("advanced-toggle");
+
+/** The on-screen sticks' labels: what they do in this layout and, in plane flight, as a plane. */
+function touchLabels(beginnerOn: boolean, plane: boolean): void {
+  field("touch-left-label").textContent = !beginnerOn
+    ? "THROTTLE · YAW"
+    : plane
+      ? "SPEED"
+      : "UP / DOWN · TURN";
+  field("touch-right-label").textContent = !beginnerOn
+    ? "PITCH · ROLL"
+    : plane
+      ? "STEER · DIVE / CLIMB"
+      : "MOVE";
+}
 
 function setBeginner(on: boolean): void {
   beginner = on;
@@ -290,8 +323,7 @@ function setBeginner(on: boolean): void {
   document.body.dataset.beginner = String(on);
   advancedToggle.textContent = `Advanced controls: ${on ? "off" : "on"}`;
   advancedToggle.setAttribute("aria-pressed", String(!on));
-  field("touch-left-label").textContent = on ? "UP / DOWN · TURN" : "THROTTLE · YAW";
-  field("touch-right-label").textContent = on ? "MOVE" : "PITCH · ROLL";
+  touchLabels(on, isPlanePhase(assist.phase));
   updateHud();
 }
 advancedToggle.addEventListener("click", () => {
@@ -325,19 +357,42 @@ for (const button of [beginnerUi.takeoff, touchFlight.takeoff]) {
   button.addEventListener("click", takeOff);
 }
 for (const button of [beginnerUi.land, touchFlight.land]) button.addEventListener("click", land);
-for (const row of BEGINNER_MAPPING) {
-  const tr = document.createElement("tr");
-  const keys = document.createElement("td");
-  for (const [i, key] of row.keyboard.split(" / ").entries()) {
-    if (i > 0) keys.append(" ");
-    const kbd = document.createElement("kbd");
-    kbd.textContent = key;
-    keys.append(kbd);
+function flyLikeAPlane(): void {
+  if (!beginner) return;
+  assist.flyLikeAPlane();
+  updateHud();
+}
+function backToHover(): void {
+  if (!beginner) return;
+  assist.hover();
+  updateHud();
+}
+for (const button of [beginnerUi.plane, touchFlight.plane]) {
+  button.addEventListener("click", flyLikeAPlane);
+}
+for (const button of [beginnerUi.hover, touchFlight.hover]) {
+  button.addEventListener("click", backToHover);
+}
+/** The key table of the beginner screen: the hover keys, or the plane keys while flying as a plane. */
+let keysShown: boolean | undefined;
+function syncBeginnerKeys(plane: boolean): void {
+  if (keysShown === plane) return;
+  keysShown = plane;
+  beginnerUi.mapping.replaceChildren();
+  for (const row of plane ? PLANE_MAPPING : BEGINNER_MAPPING) {
+    const tr = document.createElement("tr");
+    const keys = document.createElement("td");
+    for (const [i, key] of row.keyboard.split(" / ").entries()) {
+      if (i > 0) keys.append(" ");
+      const kbd = document.createElement("kbd");
+      kbd.textContent = key;
+      keys.append(kbd);
+    }
+    const what = document.createElement("td");
+    what.textContent = row.control;
+    tr.append(keys, what);
+    beginnerUi.mapping.append(tr);
   }
-  const what = document.createElement("td");
-  what.textContent = row.control;
-  tr.append(keys, what);
-  beginnerUi.mapping.append(tr);
 }
 const pilotUi = {
   source: field("pilot-source"),
@@ -421,6 +476,8 @@ window.addEventListener("keydown", (e) => {
   else if (e.code === "KeyR") reset();
   else if (e.code === "KeyT") takeOff();
   else if (e.code === "KeyL") land();
+  else if (e.code === "KeyF") flyLikeAPlane();
+  else if (e.code === "KeyH") backToHover();
   controller.keyDown(e.code);
 });
 window.addEventListener("keyup", (e) => controller.keyUp(e.code));
@@ -441,6 +498,7 @@ function sendPilot(): void {
     if (actions.modeSwitch !== undefined) controller.setMode(actions.modeSwitch);
     if (actions.arm !== undefined) controller.setArmed(actions.arm);
     controller.assistThrottle = assist.throttle(debug.heightM);
+    controller.planeFlight = assist.phase === "plane" || assist.phase === "tipping";
   }
   const input = controller.read(navigator.getGamepads(), dtS, touch);
   if (input === undefined) {
@@ -563,13 +621,14 @@ function frame(): void {
     const at = nedToThree(pose.posNed);
     shadow.update(at[0], at[2], heightM, view.radiusM);
     lastHeading = heading(pose.qNedFrd) ?? lastHeading;
-    const goal = cameraGoal(cameraView, at, lastHeading, view.radiusM);
+    const speedMps = Math.hypot(...(buffer.latest?.vel_ned ?? [0, 0, 0]));
+    const goal = cameraGoal(cameraView, at, lastHeading, view.radiusM, speedMps);
     const k = snapCamera ? 0 : 1;
     cameraPosition = follow(
       cameraPosition,
       goal.position,
       dtS,
-      cameraView === "chase" || cameraView === "side" ? 0.35 * k : 0,
+      cameraView === "chase" || cameraView === "side" ? chaseTauS(speedMps) * k : 0,
     );
     cameraTarget = follow(cameraTarget, goal.target, dtS, 0.08 * k);
     snapCamera = false;

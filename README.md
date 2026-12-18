@@ -23,6 +23,8 @@ ssh -N -L 8765:127.0.0.1:8765 you@example.com
 
 **Flying, beginner mode (the default).** Wait until the page says *Ready*, then press **Take off** (key `T`). It starts the motors, climbs to about 3 m and holds there. `W` / `S` go up and down (let go and it holds its height), `A` / `D` turn, the arrow keys move it, and **Land** (`L`) brings it down gently. On a phone the same buttons are on the screen, the left stick goes up and down and turns, the right stick moves. `C` changes the view, `R` starts over on the pad.
 
+**Fly like a plane.** In the hover, press **Fly like a plane** (key `F`). The aircraft climbs to a safe height, tips over and flies forward: the arrow keys steer (left and right) and dive or climb (up and down), `W` / `S` speed up and slow down. **Hover** (`H`) brings it back; **Land** (`L`) first returns to hover, then lands.
+
 **Flying, advanced controls.** The *Advanced controls* switch (remembered) shows the full pilot panel and these keys:
 
 | Key | What it does |

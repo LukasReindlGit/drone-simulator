@@ -42,6 +42,15 @@ export function climbRate(velNed: V3): number {
 }
 
 /**
+ * How far the nose (body x) is from straight up, degrees: 0 for a tailsitter standing on its tail
+ * in hover, 90 with the nose level, as in plane flight. acos of the nose's up component.
+ */
+export function tiltDeg(q: Q4): number {
+  const up = -rotate(q, [1, 0, 0])[2];
+  return (Math.acos(Math.min(1, Math.max(-1, up))) * 180) / Math.PI;
+}
+
+/**
  * The horizontal direction the aircraft faces, as a unit [north, east], or undefined when it cannot
  * be told (lying on its back). For an aircraft that flies on its wings that is the nose (body x);
  * a tailsitter in hover points its nose up and faces with its belly (body z), and leans from one

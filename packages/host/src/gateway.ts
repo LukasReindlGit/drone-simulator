@@ -584,8 +584,9 @@ export class Gateway {
         res.writeHead(303, { location: this.basePath, "cache-control": "no-store" }).end();
       },
       () => {
+        // The rest of the body is drained and dropped (readBody); then the connection ends.
+        res.setHeader("connection", "close");
         text(res, 413, "too large");
-        req.destroy();
       },
     );
   }
@@ -662,6 +663,8 @@ function readBody(req: IncomingMessage, limit: number): Promise<string> {
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
       if (size > limit) {
+        // Only once; later chunks are drained and dropped.
+        if (chunks.length > 0) chunks.length = 0;
         reject(new Error("body too large"));
         return;
       }

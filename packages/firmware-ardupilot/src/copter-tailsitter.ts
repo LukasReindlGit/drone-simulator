@@ -28,7 +28,13 @@ export interface FirmwareProfile {
 }
 
 /** ArduPlane flight mode numbers (ArduPlane/mode.h, `Mode::Number`). */
-export const PLANE_MODE = { QSTABILIZE: 17, QHOVER: 18, QLOITER: 19, QLAND: 20 } as const;
+export const PLANE_MODE = {
+  CRUISE: 7,
+  QSTABILIZE: 17,
+  QHOVER: 18,
+  QLOITER: 19,
+  QLAND: 20,
+} as const;
 
 /**
  * The flight mode switch (RC5), as a 3-position switch at 1000, 1500 and 2000 µs. ArduPilot
@@ -40,6 +46,9 @@ export const MODE_SWITCH = [
   { mode: "QHOVER", pwmUs: 1000 },
   { mode: "QLOITER", pwmUs: 1500 },
   { mode: "QLAND", pwmUs: 2000 },
+  // Fixed-wing flight (#36): FLTMODE2, the band 1231..1360 µs, at its middle. Not a position of the
+  // 3-position switch: the scripted transition test selects it, a "Fly like a plane" button later.
+  { mode: "CRUISE", pwmUs: 1295 },
 ] as const;
 
 /** RC channel numbers (1-based), ArduPilot's RCMAP defaults plus the two switches. */
@@ -515,7 +524,16 @@ function tailsitterParams(model: SimModel): [string, number][] {
     // still selects a sensible mode.
     ["FLTMODE_CH", RC_CHANNEL.mode],
     ["FLTMODE1", PLANE_MODE.QHOVER],
-    ["FLTMODE2", PLANE_MODE.QHOVER],
+    ["FLTMODE2", PLANE_MODE.CRUISE],
+    // WIP (#36), not yet derived from the model: the values the SITL experiments flew with. The
+    // airspeeds and the trim throttle are to come from the aero tables (stall speed, drag at
+    // cruise) once the airframe question on the issue is decided.
+    ["ARSPD_USE", 1],
+    ["AIRSPEED_MIN", 22],
+    ["AIRSPEED_CRUISE", 26],
+    ["AIRSPEED_MAX", 30],
+    ["TRIM_THROTTLE", 10],
+    ["Q_TAILSIT_RAT_FW", 50],
     ["FLTMODE3", PLANE_MODE.QLOITER],
     ["FLTMODE4", PLANE_MODE.QLOITER],
     ["FLTMODE5", PLANE_MODE.QLAND],

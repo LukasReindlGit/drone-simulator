@@ -190,3 +190,162 @@ export class HoverScript implements PilotSource {
     return { ...p, [check.axis]: c.part === "out" ? check.stick : -check.stick };
   }
 }
+
+export type TransitionPhase =
+  | "wait"
+  | "arm"
+  | "climb"
+  | "hover"
+  | "forward"
+  | "cruise"
+  | "back"
+  | "rehover"
+  | "land"
+  | "landed"
+  | "disarmed";
+
+/** Mode switch positions (`PilotInput.buttons.mode`) the transition script flies with. */
+export interface TransitionModes {
+  /** An altitude-holding VTOL mode: take off, hover, and where the transition back ends. */
+  hover: number;
+  /** A fixed-wing mode that holds altitude and heading with centred sticks. */
+  plane: number;
+  /** The VTOL landing mode: descends, lands and disarms by itself. */
+  land: number;
+}
+
+export interface TransitionScriptOptions {
+  /** What the pilot sees: height above where the aircraft stood before take-off, m. */
+  heightM: () => number;
+  /**
+   * What the pilot sees: how far the nose is from straight up, degrees (0 standing on its tail in
+   * hover, 90 flying level as a plane).
+   */
+  tiltDeg: () => number;
+  /** When to flip the arm switch first, s of simulation time. */
+  armAtS: number;
+  /** As `HoverScriptOptions.propsSpinning`. */
+  propsSpinning?: () => boolean;
+  modes: TransitionModes;
+  /** Climb to this height in hover before the transition, m. */
+  targetHeightM: number;
+  /** Hover this long before the transition and again after the transition back, s. */
+  hoverS: number;
+  /**
+   * Fly as a plane this long once the transition to forward flight is done (the nose within
+   * `PLANE_TILT_DEG` of level), s.
+   */
+  cruiseS: number;
+  /** Give up the transition to forward flight after this long, s: then the script goes back. */
+  forwardTimeoutS?: number;
+}
+
+/** The nose this far from straight up (degrees) or more: the aircraft flies as a plane. */
+export const PLANE_TILT_DEG = 60;
+/** The nose this close to straight up (degrees) or closer: back in hover. */
+export const HOVER_TILT_DEG = 20;
+/** Climb stick of the transition script: a quick climb to a height with room for the transitions. */
+const CLIMB_THROTTLE = 0.9;
+
+/**
+ * Arm, climb to a height in the hover mode, hover, switch to the plane mode and wait until the
+ * aircraft has tipped over into level flight, fly straight and level with centred sticks, switch
+ * back to the hover mode and wait until it stands upright again, hover, then switch to the landing
+ * mode, which lands; disarm on the ground. Sticks stay centred throughout except the throttle in
+ * the climb, so the firmware alone flies the transitions.
+ */
+export class TransitionScript implements PilotSource {
+  phase: TransitionPhase = "wait";
+  readonly phaseStartS: Partial<Record<TransitionPhase, number>> = { wait: 0 };
+  private downSinceS: number | undefined;
+  private retryArmAtS: number | undefined;
+  armAttempts = 0;
+  /** True when the transition to forward flight did not complete within `forwardTimeoutS`. */
+  forwardTimedOut = false;
+
+  constructor(private readonly o: TransitionScriptOptions) {}
+
+  get done(): boolean {
+    return this.phase === "disarmed";
+  }
+
+  latest(t: number): PilotInput {
+    const h = this.o.heightM();
+    const tilt = this.o.tiltDeg();
+    const since = t - (this.phaseStartS[this.phase] ?? 0);
+    switch (this.phase) {
+      case "wait":
+        if (t >= (this.retryArmAtS ?? this.o.armAtS)) this.enter("arm", t);
+        break;
+      case "arm":
+        if (since < SETTLE_S) break;
+        if (this.o.propsSpinning === undefined || this.o.propsSpinning()) {
+          this.enter("climb", t);
+        } else {
+          this.armAttempts++;
+          this.retryArmAtS = t + SETTLE_S;
+          this.enter("wait", t);
+        }
+        break;
+      case "climb":
+        if (h >= this.o.targetHeightM) this.enter("hover", t);
+        break;
+      case "hover":
+        if (since >= this.o.hoverS) this.enter("forward", t);
+        break;
+      case "forward":
+        if (tilt >= PLANE_TILT_DEG) this.enter("cruise", t);
+        else if (since >= (this.o.forwardTimeoutS ?? 20)) {
+          this.forwardTimedOut = true;
+          this.enter("back", t);
+        }
+        break;
+      case "cruise":
+        if (since >= this.o.cruiseS) this.enter("back", t);
+        break;
+      case "back":
+        if (tilt <= HOVER_TILT_DEG) this.enter("rehover", t);
+        break;
+      case "rehover":
+        if (since >= this.o.hoverS) this.enter("land", t);
+        break;
+      case "land":
+        if (h > ON_GROUND_M) this.downSinceS = undefined;
+        else if (this.downSinceS === undefined) this.downSinceS = t;
+        else if (t - this.downSinceS >= 1) this.enter("landed", t);
+        break;
+      case "landed":
+        if (since >= SETTLE_S) this.enter("disarmed", t);
+        break;
+      case "disarmed":
+        break;
+    }
+    return this.input(h);
+  }
+
+  private enter(phase: TransitionPhase, t: number): void {
+    this.phase = phase;
+    this.phaseStartS[phase] = t;
+  }
+
+  private input(h: number): PilotInput {
+    const p = this.phase;
+    const armed = p !== "wait" && p !== "disarmed";
+    const { modes } = this.o;
+    const mode =
+      p === "forward" || p === "cruise"
+        ? modes.plane
+        : p === "land" || p === "landed" || p === "disarmed"
+          ? modes.land
+          : modes.hover;
+    // The climb stick eases towards mid stick (hold the height) near the target, as in the hover.
+    const eased = 0.5 + ((CLIMB_THROTTLE - 0.5) * (this.o.targetHeightM - h)) / EASE_M;
+    const climb = Math.min(CLIMB_THROTTLE, Math.max(APPROACH_THROTTLE, eased));
+    // Throttle down to arm (the firmware refuses otherwise) and on the ground. Mid stick in the
+    // air: hold the height in the VTOL modes, the cruise airspeed in the plane mode (no throttle
+    // nudge). The landing mode ignores it.
+    const inAir = p !== "wait" && p !== "arm" && p !== "landed" && p !== "disarmed";
+    const throttle = p === "climb" ? climb : inAir ? 0.5 : 0;
+    return { ...NEUTRAL_PILOT, throttle, buttons: { arm: armed, mode } };
+  }
+}

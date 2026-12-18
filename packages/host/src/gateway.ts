@@ -282,6 +282,9 @@ export class Gateway {
       "content-length": size,
       "cache-control": "no-cache",
     });
-    createReadStream(file).pipe(res);
+    const stream = createReadStream(file);
+    // A file that vanishes after the stat must not crash the host.
+    stream.on("error", () => res.destroy());
+    stream.pipe(res);
   }
 }

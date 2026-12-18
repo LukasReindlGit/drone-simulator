@@ -149,9 +149,10 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
     if (screenshot !== undefined) await page.screenshot({ path: screenshot });
     expect(errors).toEqual([]);
 
-    // The keyboard flies (no gamepad here): Enter arms and W raises the throttle; the host gets
-    // pilot messages at about 50 Hz and the page shows the mapping.
-    expect(await page.locator("#pilot-mapping tr").count()).toBeGreaterThanOrEqual(9);
+    // The keyboard flies (no gamepad here): Enter arms and W raises the throttle, which stays
+    // where it is left (#22); the host gets pilot messages at about 50 Hz and the page shows the
+    // mapping.
+    expect(await page.locator("#pilot-mapping tr").count()).toBeGreaterThanOrEqual(12);
     expect(await text("pilot-source")).toBe("keyboard");
     await page.keyboard.down("Enter");
     await page.keyboard.up("Enter");
@@ -162,12 +163,19 @@ describe.skipIf(chromiumPath === undefined)("the web app in a headless browser",
     const first = gateway.pilotSeq;
     await new Promise((r) => setTimeout(r, 1000));
     expect(gateway.pilotSeq - first).toBeGreaterThan(30);
-    expect(gateway.pilotSource.latest(0)).toMatchObject({
-      throttle: 0.75,
-      buttons: { arm: true, mode: 0 },
-    });
+    expect(gateway.pilotSource.latest(0)).toMatchObject({ buttons: { arm: true, mode: 0 } });
     expect(gateway.pilotSource.latest(0).failsafe).toBeUndefined();
     await page.keyboard.up("KeyW");
+    // At 0.5 per second for at least a second: past 0.5. Let go: it stays.
+    await new Promise((r) => setTimeout(r, 100));
+    const held = gateway.pilotSource.latest(0).throttle;
+    expect(held).toBeGreaterThan(0.5);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(gateway.pilotSource.latest(0).throttle).toBe(held);
+    // Space: the centre, which holds the height.
+    await page.keyboard.press("Space");
+    await new Promise((r) => setTimeout(r, 200));
+    expect(gateway.pilotSource.latest(0).throttle).toBe(0.5);
 
     // Stopping the session is visible too.
     session.stop();

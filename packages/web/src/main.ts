@@ -91,7 +91,8 @@ const view = new AircraftView();
 scene.add(view.group);
 const shadow = new ShadowBlob();
 scene.add(shadow.mesh);
-const camera = new PerspectiveCamera(55, 1, 0.05, 1500);
+// Near plane 0.1 m: close enough for the chase camera, far enough for a coarse depth buffer.
+const camera = new PerspectiveCamera(55, 1, 0.1, 1500);
 
 let buffer = new SnapshotBuffer();
 let session: SessionMessage | undefined;

@@ -33,7 +33,7 @@ describe("hudText", () => {
       // Hand calculation: hypot(3, −4) = 5; climbing at 1.26 m/s (NED down −1.26).
       speed: "5.0 m/s",
       climb: "+1.3 m/s",
-      hint: "W/S throttle (it stays where you leave it), Space: hold height.",
+      hint: "W/S throttle (it stays where you leave it), Space holds height, 3 lands gently.",
     });
   });
 
@@ -80,7 +80,7 @@ describe("hint", () => {
     expect(hint(true, { ...flying, ready_to_arm: null })).toMatch(/getting ready/);
     expect(hint(true, { ...flying, ready_to_arm: false })).toMatch(/getting ready/);
     expect(hint(true, { ...flying, ready_to_arm: true })).toMatch(/Press Enter to arm/);
-    expect(hint(true, session)).toMatch(/hold height/);
+    expect(hint(true, session)).toMatch(/holds height/);
   });
 
   test("a crash says why and how to start over", () => {

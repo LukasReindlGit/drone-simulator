@@ -26,7 +26,7 @@ export const PALETTE = {
   white: 0xffffff,
   lamp: 0xfff1a8,
   gate: 0x9b5de5,
-  pad: 0xe7e2d4,
+  pad: 0xc3c9dd,
   padMark: 0xffffff,
   // The aircraft: white body, one accent colour found nowhere in the terrain.
   aircraftBody: 0xfafafa,

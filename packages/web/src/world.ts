@@ -21,6 +21,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
+  RingGeometry,
   type Scene,
   ShaderMaterial,
   SphereGeometry,
@@ -174,46 +175,41 @@ function addHills(s: MergedScenery): void {
   }
 }
 
-/** The pad and the ground marks: flat discs a few mm above the grass, no outlines. */
-function addGroundMarks(s: MergedScenery): void {
-  const disc = (radius: number, y: number) =>
-    new CircleGeometry(radius, 40).rotateX(-Math.PI / 2).translate(0, y, 0);
-  s.add(disc(PAD_RADIUS_M + 0.25, 0.006), "white", false);
-  s.add(disc(PAD_RADIUS_M, 0.008), "pad", false);
+/**
+ * The pad and the ground marks: flat shapes a few mm above the grass, no outlines, in three layers
+ * that lie on each other (`MergedScenery.build`'s decal layers): the rims and the path, then the
+ * pad and the water, then the marks on the pad.
+ */
+function groundMarks(): [MergedScenery, MergedScenery, MergedScenery] {
+  const layers: [MergedScenery, MergedScenery, MergedScenery] = [
+    new MergedScenery(),
+    new MergedScenery(),
+    new MergedScenery(),
+  ];
+  const [rims, areas, marks] = layers;
+  const flat = (radius: number, ne: [number, number], y: number) => {
+    const [x, z] = at(...ne);
+    return new CircleGeometry(radius, 40).rotateX(-Math.PI / 2).translate(x, y, z);
+  };
+  rims.add(flat(PAD_RADIUS_M + 0.25, [0, 0], 0.004), "white", false);
+  areas.add(flat(PAD_RADIUS_M, [0, 0], 0.008), "pad", false);
   // A ring on the pad and a bar pointing north, so the pad shows which way is which.
-  s.add(
-    new TorusGeometry(PAD_RADIUS_M * 0.65, 0.05, 4, 40)
-      .rotateX(-Math.PI / 2)
-      .scale(1, 0.1, 1)
-      .translate(0, 0.01, 0),
-    "padMark",
-    false,
-  );
-  s.add(
-    new BoxGeometry(0.12, 0.004, PAD_RADIUS_M * 0.9).translate(0, 0.011, -PAD_RADIUS_M * 0.45),
-    "padMark",
-    false,
-  );
-  // A sandy path from the pad to the town.
+  const ring = new RingGeometry(PAD_RADIUS_M * 0.6, PAD_RADIUS_M * 0.7, 40);
+  marks.add(ring.rotateX(-Math.PI / 2).translate(0, 0.012, 0), "padMark", false);
+  const bar = new PlaneGeometry(0.14, PAD_RADIUS_M * 0.9).rotateX(-Math.PI / 2);
+  marks.add(bar.translate(0, 0.012, -PAD_RADIUS_M * 0.45), "padMark", false);
+  // A sandy path from the pad to the town, starting outside the pad's rim.
   const [tx, tz] = at(-14, 26);
   const length = Math.hypot(tx, tz);
-  const path = new PlaneGeometry(2, length - 3)
+  const path = new PlaneGeometry(2, length - 4)
     .rotateX(-Math.PI / 2)
     .rotateY(Math.atan2(tx, tz))
-    .translate(tx / 2, 0.004, tz / 2);
-  s.add(path, "sand", false);
+    .translate((tx / length) * (length / 2 + 0.5), 0.004, (tz / length) * (length / 2 + 0.5));
+  rims.add(path, "sand", false);
   // The pond: water in a sandy rim.
-  const [px, pz] = at(...POND.ne);
-  s.add(
-    new CircleGeometry(POND.radiusM + 1.2, 28).rotateX(-Math.PI / 2).translate(px, 0.004, pz),
-    "sand",
-    false,
-  );
-  s.add(
-    new CircleGeometry(POND.radiusM, 28).rotateX(-Math.PI / 2).translate(px, 0.008, pz),
-    "water",
-    false,
-  );
+  rims.add(flat(POND.radiusM + 1.2, POND.ne, 0.004), "sand", false);
+  areas.add(flat(POND.radiusM, POND.ne, 0.008), "water", false);
+  return layers;
 }
 
 /** Puffy clouds: flattened blobs in groups, high up and far out. Moved slowly by `World.update`. */
@@ -334,8 +330,10 @@ export class World {
     );
     scene.add(ground);
 
+    for (const [i, layer] of groundMarks().entries()) {
+      for (const m of layer.build(i + 1)) scene.add(m);
+    }
     const s = new MergedScenery();
-    addGroundMarks(s);
     for (const g of GATES) addGate(s, g);
     for (const [i, ne] of treePositions().entries()) {
       addTree(s, ne, 0.8 + ((i * 37) % 10) / 20, i % 3 === 0);

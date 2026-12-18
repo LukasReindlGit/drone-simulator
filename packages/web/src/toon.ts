@@ -44,13 +44,20 @@ export function toonMaterial(color: ColorName | "vertex"): MeshToonMaterial {
 
 /** Every outline material, so the page can tell them the canvas size. */
 const outlineMaterials = new Set<ShaderMaterial>();
+/** The drawing buffer's size and pixel ratio; outlines made later start with it. */
+const screen = { width: 1, height: 1, pixelRatio: 1 };
+
+function applyResolution(m: ShaderMaterial): void {
+  (m.uniforms.uResolution?.value as Vector2).set(screen.width, screen.height);
+  if (m.uniforms.uWidth !== undefined) m.uniforms.uWidth.value = OUTLINE_PX * screen.pixelRatio;
+}
 
 /** Tells the outlines the drawing buffer's size in pixels, so their width is in pixels. */
 export function setOutlineResolution(width: number, height: number, pixelRatio: number): void {
-  for (const m of outlineMaterials) {
-    (m.uniforms.uResolution?.value as Vector2).set(width, height);
-    if (m.uniforms.uWidth !== undefined) m.uniforms.uWidth.value = OUTLINE_PX * pixelRatio;
-  }
+  screen.width = width;
+  screen.height = height;
+  screen.pixelRatio = pixelRatio;
+  for (const m of outlineMaterials) applyResolution(m);
 }
 
 /**
@@ -95,6 +102,7 @@ export function outlineMaterial(): ShaderMaterial {
     fog: true,
   });
   outlineMaterials.add(m);
+  applyResolution(m);
   return m;
 }
 
@@ -147,11 +155,23 @@ export class MergedScenery {
     if (outline) this.outlines.push(outlineGeometry(g).toNonIndexed());
   }
 
-  /** The merged meshes; empty parts are left out. */
-  build(): Mesh[] {
+  /**
+   * The merged meshes; empty parts are left out. `decalLayer` > 0: flat marks lying on another
+   * surface, drawn with a polygon offset that grows with the layer, so a mark wins against the
+   * ground and a mark on a mark against both, without flickering (z-fighting).
+   */
+  build(decalLayer = 0): Mesh[] {
     const meshes: Mesh[] = [];
-    const all = mergeGeometries(this.parts);
-    if (all !== null) meshes.push(new Mesh(all, toonMaterial("vertex")));
+    const all = this.parts.length === 0 ? null : mergeGeometries(this.parts);
+    if (all !== null) {
+      const material = toonMaterial("vertex");
+      if (decalLayer > 0) {
+        material.polygonOffset = true;
+        material.polygonOffsetFactor = -decalLayer;
+        material.polygonOffsetUnits = -4 * decalLayer;
+      }
+      meshes.push(new Mesh(all, material));
+    }
     const hull = this.outlines.length === 0 ? null : mergeGeometries(this.outlines);
     if (hull !== null) meshes.push(new Mesh(hull, outlineMaterial()));
     return meshes;

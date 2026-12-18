@@ -42,8 +42,9 @@ export function hint(connected: boolean, session: SessionMessage | undefined): s
     case "failed":
       return `Something went wrong: ${session.detail ?? "unknown"}. Press R to restart.`;
     case "flying":
-      if (session.armed === true)
-        return "W/S throttle (it stays where you leave it), Space: hold height.";
+      if (session.armed === true) {
+        return "W/S throttle (it stays where you leave it), Space holds height, 3 lands gently.";
+      }
       if (session.ready_to_arm === true) return "Ready. Press Enter to arm, then W to climb.";
       return "Flight controller getting ready (pre-arm checks, GPS)…";
   }

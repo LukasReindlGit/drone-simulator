@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Fly the example X-wing tailsitter in the browser with the keyboard (#22). Needs only Docker.
+#
+#   scripts/fly.sh [--port PORT] [--log-dir DIR]
+#
+# Builds the pinned ArduPlane SITL image (the first build compiles ArduPilot: 10 to 20 minutes),
+# the web app and the host, then starts SITL and the host and prints the URL to open. The page is
+# served on 127.0.0.1 only (default port 8765). Ctrl-C stops everything.
+#
+# A reset from the browser (R) ends the host with exit code 75; this script then starts a fresh SITL
+# (wiped EEPROM, the parameter file of docker/sitl/params) and a fresh host, and the page
+# reconnects by itself. SITL and the host share one network namespace (SITL's container), as in
+# the SITL tests; the gateway's port is published from that container on 127.0.0.1.
+#
+#   --port PORT     where the page is served on this machine, default 8765
+#   --log-dir DIR   keep a flight log per flight in DIR (inside the repository, git-ignored if under
+#                   .cache/); about 12 MB per minute of flight. Default: no logs.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+port=8765
+log_dir=''
+die() { echo "fly.sh: $*" >&2; exit 2; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) port="${2:?}"; shift 2 ;;
+    --log-dir) log_dir="${2:?}"; shift 2 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+[[ "$port" =~ ^[0-9]+$ ]] || die "--port must be a number: $port"
+env_pairs='DRONE_SIM_HOST=0.0.0.0 DRONE_SIM_PORT=8080 DRONE_SIM_PARAMS=/work/docker/sitl/params/copter-tailsitter.parm'
+if [ -n "$log_dir" ]; then
+  mkdir -p "$log_dir"
+  abs="$(cd "$log_dir" && pwd)"
+  [[ "$abs" == "$PWD"/* ]] || die "--log-dir must be inside the repository: $log_dir"
+  env_pairs="$env_pairs DRONE_SIM_LOG_DIR=/work/${abs#"$PWD"/}"
+fi
+
+sitl="drone-sim-fly-sitl-$$"
+host="drone-sim-fly-host-$$"
+host_pid=''
+stopping=''
+
+stop_host() {
+  if docker container inspect "$host" > /dev/null 2>&1; then
+    docker stop -t 10 "$host" > /dev/null 2>&1 || true
+  fi
+}
+cleanup() {
+  local status=$?
+  trap - EXIT INT TERM
+  stop_host
+  if [ -n "$host_pid" ]; then wait "$host_pid" 2> /dev/null || true; fi
+  scripts/sitl.sh stop --name "$sitl" > /dev/null 2>&1 || true
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'stopping=1; stop_host' INT TERM
+
+mkdir -p .cache
+build_log=".cache/fly-build-$$.log"
+echo "fly: building the SITL image (the first time compiles ArduPilot: 10 to 20 minutes)"
+if ! scripts/sitl.sh build > "$build_log" 2>&1; then
+  tail -40 "$build_log" >&2
+  die "the SITL image did not build; full log: $build_log"
+fi
+echo "fly: building the web app and the host"
+if ! scripts/node.sh sh -c '
+  set -e
+  pnpm install --frozen-lockfile
+  pnpm --filter @drone-sim/web build
+  pnpm exec tsc --build
+' > "$build_log" 2>&1; then
+  tail -40 "$build_log" >&2
+  die "the web app or the host did not build; full log: $build_log"
+fi
+rm -f "$build_log"
+
+first=1
+code=0
+while [ -z "$stopping" ]; do
+  scripts/sitl.sh start --name "$sitl" --params docker/sitl/params/copter-tailsitter.parm \
+    --fdm-address 127.0.0.1 --speedup 100 --publish-local "$port:8080" > /dev/null
+  # Stopped while SITL was starting: do not start the host at all.
+  [ -n "$stopping" ] && break
+  # In the background, so this script's traps run at once on Ctrl-C.
+  DRONE_SIM_NODE_NAME="$host" DRONE_SIM_NODE_NETWORK="container:$sitl" DRONE_SIM_NODE_ENV="$env_pairs" \
+    scripts/node.sh node packages/host/dist/fly-main.js &
+  host_pid=$!
+  # The page can load once the gateway listens. A stop that came in meanwhile may have found no
+  # host container yet: stop it again until the host has ended.
+  for _ in $(seq 1 300); do
+    [ -n "$stopping" ] && stop_host
+    # Capture first: grep -q on a pipe can SIGPIPE docker logs and fail under pipefail.
+    log="$(docker logs "$host" 2>&1 || true)"
+    if grep -q '^fly: gateway listening' <<< "$log"; then break; fi
+    if ! kill -0 "$host_pid" 2> /dev/null; then break; fi
+    sleep 0.1
+  done
+  if [ -n "$stopping" ]; then stop_host; fi
+  if [ -n "$first" ] && [ -z "$stopping" ]; then
+    first=''
+    echo
+    echo "  Open http://127.0.0.1:$port/ in a browser on this machine."
+    echo "  On a server: ssh -N -L $port:127.0.0.1:$port you@example.com, then open the same URL."
+    echo "  Keys are shown on the page. R resets to the pad, Ctrl-C here stops everything."
+    echo
+  fi
+  set +e
+  wait "$host_pid"
+  code=$?
+  set -e
+  host_pid=''
+  scripts/sitl.sh stop --name "$sitl" > /dev/null
+  if [ "$code" -ne 75 ] || [ -n "$stopping" ]; then break; fi
+  echo "fly: reset: a fresh SITL and host"
+done
+[ -n "$stopping" ] && code=0
+exit "$code"

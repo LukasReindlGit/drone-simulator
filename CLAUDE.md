@@ -52,9 +52,12 @@ change touches the SITL image, `scripts/sitl*.sh` or the firmware link. CI then 
 the firmware profile, physics, sensors, the flight loop or the hover test. CI also runs `scripts/web-e2e.sh` (the web app in a headless Chromium, docker/browser); run it too
 when a change touches `packages/web`, `packages/protocol` or the gateway. CI also runs `scripts/sitl-gamepad.sh` (mocked gamepad in the web app on SITL, with link loss); run it
 too when a change touches the pilot input in `packages/web`, the gateway's pilot handling or the
-profile's `rc`/failsafe parameters. CI last runs
+profile's `rc`/failsafe parameters. CI then runs
 `scripts/sitl-session.sh` (the session on SITL, with SITL killed mid-flight); run it too when a change
-touches the session (`packages/host/src/session*.ts`, `sitl-launcher.ts`) or the MAVLink client.
+touches the session (`packages/host/src/session*.ts`, `sitl-launcher.ts`) or the MAVLink client. CI last
+runs `scripts/fly-e2e.sh` (`scripts/fly.sh` flown with key events in a headless browser); run it too
+when a change touches `scripts/fly.sh`, the fly host (`packages/host/src/fly*.ts`, `external-sitl.ts`)
+or the flight page in `packages/web`.
 
 ## Git rules (enforced by `.claude/hooks/guard_git.py`)
 

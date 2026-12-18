@@ -8,9 +8,17 @@
 #   DRONE_SIM_NODE_ENV      space-separated NAME=value pairs passed to docker run --env
 #   DRONE_SIM_NODE_IMAGE    another image with Node 22 in place of the pinned one
 #                           (scripts/web-e2e.sh: the same Node plus Chromium)
+#   DRONE_SIM_NODE_NAME     the container's name, default drone-sim-node-<pid>; must start with
+#                           drone-sim- (scripts/fly.sh stops its host by name)
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 image="${DRONE_SIM_NODE_IMAGE:-node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb}"
+
+name="${DRONE_SIM_NODE_NAME:-drone-sim-node-$$}"
+if [[ "$name" != drone-sim-* ]]; then
+  echo "node.sh: container name must start with drone-sim-: $name" >&2
+  exit 2
+fi
 
 extra=()
 if [ -n "${DRONE_SIM_NODE_NETWORK:-}" ]; then
@@ -22,7 +30,7 @@ done
 
 mkdir -p "$root/.cache"
 exec docker run --rm --init \
-  --name "drone-sim-node-$$" \
+  --name "$name" \
   ${extra[@]+"${extra[@]}"} \
   --cpus 2 \
   --user "$(id -u):$(id -g)" \

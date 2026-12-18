@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
   Auth,
@@ -140,6 +143,20 @@ describe("Auth: password and session cookie", () => {
     first.revoke(session);
     expect(first.verify(token)).toBeUndefined();
     expect(first.isValid(session)).toBe(false);
+  });
+
+  test("with a revoked file, a logout also outlives the restart", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "auth-test-")), "revoked.json");
+    const first = new Auth(PASSWORD, Date.now, file);
+    const kept = first.issue();
+    const out = first.issue();
+    first.revoke(out.session);
+    const restarted = new Auth(PASSWORD, Date.now, file);
+    expect(restarted.verify(out.token)).toBeUndefined();
+    expect(restarted.verify(kept.token)).toEqual(kept.session);
+    // A damaged file is an empty list, not a crash.
+    writeFileSync(file, "{not json");
+    expect(new Auth(PASSWORD, Date.now, file).verify(kept.token)).toEqual(kept.session);
   });
 });
 

@@ -274,6 +274,42 @@ describe("remote mode: login", () => {
   });
 });
 
+describe("remote mode: slow logins", () => {
+  test("logins whose bodies are held back still count towards the lockout", async () => {
+    await start();
+    // Seven attempts a second apart, none of them sending its password yet.
+    const pending: { finish: () => void; reply: Promise<Reply> }[] = [];
+    for (let i = 0; i < 7; i++) {
+      const body = "password=wrong+password+!!";
+      const req = request({
+        host: "127.0.0.1",
+        port,
+        method: "POST",
+        path: "/sim/login",
+        headers: { ...FORM, "content-length": String(body.length) },
+      });
+      const reply = new Promise<Reply>((resolve, reject) => {
+        req.on("response", (res) => {
+          res.resume();
+          res.on("end", () =>
+            resolve({ status: res.statusCode ?? 0, headers: res.headers, body: "" }),
+          );
+        });
+        req.on("error", reject);
+      });
+      req.flushHeaders();
+      pending.push({ finish: () => req.end(body), reply });
+      // Let the host see the request before the clock moves on.
+      await new Promise((r) => setTimeout(r, 30));
+      now += 1000;
+    }
+    for (const p of pending) p.finish();
+    const statuses = await Promise.all(pending.map((p) => p.reply.then((r) => r.status)));
+    // Five passwords are checked; from then on the address is locked out.
+    expect(statuses).toEqual([401, 401, 401, 401, 401, 429, 429]);
+  });
+});
+
 describe("remote mode: one pilot, logout, expiry", () => {
   test("a second login is told someone else is flying; the same login takes over", async () => {
     await start();

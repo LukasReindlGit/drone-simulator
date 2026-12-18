@@ -61,8 +61,11 @@ if [ -n "$remote" ]; then
   if [ -n "$proxy_header" ]; then
     [[ "$proxy_header" =~ ^[A-Za-z0-9-]+$ ]] || die "--trusted-proxy-header is not a header name: $proxy_header"
     env_pairs="$env_pairs DRONE_SIM_TRUSTED_PROXY_HEADER=$proxy_header"
+  else
+    echo "fly: warning: no --trusted-proxy-header: behind a reverse proxy all clients share one address for the login lockout" >&2
   fi
-  env_pairs="$env_pairs DRONE_SIM_REMOTE=1 DRONE_SIM_ORIGIN=$origin"
+  # Logouts outlive the host's restarts (every reset is one): kept in the git-ignored .cache/.
+  env_pairs="$env_pairs DRONE_SIM_REMOTE=1 DRONE_SIM_ORIGIN=$origin DRONE_SIM_REVOKED_FILE=/work/.cache/remote-revoked.json"
   if [ -n "$password_file" ]; then
     [ -r "$password_file" ] || die "cannot read --password-file $password_file"
     secret_file="$password_file"

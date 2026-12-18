@@ -97,7 +97,7 @@ What remote mode does:
 
 4. On the phone, open `https://example.com/sim/` and log in.
 
-Plain HTTP will not work: the browser keeps the session cookie only over HTTPS (or on `127.0.0.1` itself). Lockouts and logouts are held in memory, so they are lost when `fly.sh` is restarted. The host logs failed logins with the client address to the terminal.
+Plain HTTP will not work: the browser keeps the session cookie only over HTTPS (or on `127.0.0.1` itself). Logouts are kept in the git-ignored `.cache/remote-revoked.json`, so a restart does not bring a logged-out cookie back. Lockouts are held in memory and end when the host restarts, which only a logged-in pilot can cause (with `R`). The host logs failed logins with the client address to the terminal.
 
 ## The idea in one minute
 

@@ -10,6 +10,8 @@
 //   DRONE_SIM_REMOTE   1: remote mode (#28), login required; then also, from auth.ts:
 //     DRONE_SIM_PASSWORD_FILE or DRONE_SIM_PASSWORD, DRONE_SIM_ORIGIN, DRONE_SIM_TRUSTED_PROXY_HEADER.
 //     Without a password the host refuses to start.
+//   DRONE_SIM_REVOKED_FILE  remote mode: where logouts are kept across restarts (scripts/fly.sh:
+//     .cache/remote-revoked.json); default: in memory only
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileAircraft } from "@drone-sim/design";
@@ -26,8 +28,13 @@ const discard: LogSink = { write() {}, close: async () => {} };
 
 async function main(): Promise<number> {
   const env = process.env;
-  // Remote mode is checked first: without a password nothing starts.
-  const remote = env.DRONE_SIM_REMOTE === "1" ? remoteConfigFromEnv(env) : undefined;
+  // Remote mode is checked first: without a password nothing starts. Anything but 1, 0 or unset is
+  // refused, so a misspelt switch cannot start an open host.
+  const remoteSwitch = env.DRONE_SIM_REMOTE ?? "";
+  if (!["", "0", "1"].includes(remoteSwitch)) {
+    throw new Error(`DRONE_SIM_REMOTE must be 1 or 0, not ${JSON.stringify(remoteSwitch)}`);
+  }
+  const remote = remoteSwitch === "1" ? remoteConfigFromEnv(env) : undefined;
   const loaded = loadExampleAircraft();
   const { model } = compileAircraft(loaded);
   const launcher = new ExternalSitlLauncher({
@@ -56,7 +63,7 @@ async function main(): Promise<number> {
       ? {}
       : {
           remote: {
-            auth: new Auth(remote.password),
+            auth: new Auth(remote.password, Date.now, env.DRONE_SIM_REVOKED_FILE || undefined),
             origin: remote.origin,
             ...(remote.trustedProxyHeader === undefined
               ? {}
@@ -68,6 +75,11 @@ async function main(): Promise<number> {
     console.log(
       `fly: remote mode: login required, origin ${remote.origin}, client address from ${remote.trustedProxyHeader ?? "the connection"}`,
     );
+    if (remote.trustedProxyHeader === undefined) {
+      console.log(
+        "fly: warning: no trusted proxy header: behind a reverse proxy every client has the proxy's address, so one client's wrong passwords lock out everyone",
+      );
+    }
   }
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => host.end("stop"));

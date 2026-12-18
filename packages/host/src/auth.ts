@@ -5,7 +5,7 @@
 // clock, so it is unit-tested without a server. Design notes: docs/07-architecture.md section 4,
 // "Remote access".
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { isIPv4, isIPv6 } from "node:net";
 
 /** Shortest shared password the host accepts in remote mode, characters. */
@@ -137,8 +137,9 @@ export interface SessionInfo {
 /**
  * The shared password and the session cookies. The cookie is `v1.<expiry s>.<id>.<HMAC-SHA256>`,
  * signed with a key derived from the password (scrypt), so a login survives the host's restart
- * on every reset (scripts/fly.sh) and a new password ends every login. Logouts are remembered
- * until the host restarts; the browser deletes the cookie as well.
+ * on every reset (scripts/fly.sh) and a new password ends every login. Logouts (revoked ids) are
+ * kept in `revokedFile` if one is given, so a restart does not bring a logged-out cookie back;
+ * without one, only until the host restarts. The browser deletes the cookie as well.
  */
 export class Auth {
   private readonly signingKey: Buffer;
@@ -152,7 +153,21 @@ export class Auth {
   constructor(
     password: string,
     private readonly now: () => number = Date.now,
+    private readonly revokedFile?: string,
   ) {
+    if (revokedFile !== undefined) {
+      // A missing or unreadable file is an empty list: the first logout writes it.
+      try {
+        const stored = JSON.parse(readFileSync(revokedFile, "utf8")) as unknown;
+        if (stored !== null && typeof stored === "object") {
+          for (const [id, until] of Object.entries(stored)) {
+            if (typeof until === "number") this.revoked.set(id, until);
+          }
+        }
+      } catch {
+        // Nothing revoked yet.
+      }
+    }
     // scrypt (RFC 7914) with a fixed salt: a key that depends on the password only. N = 2^14,
     // r = 8: 16 MB and tens of ms, once per start.
     this.signingKey = scryptSync(password, "drone-sim session key v1", 32, {
@@ -212,6 +227,12 @@ export class Auth {
     const now = this.now();
     for (const [id, until] of this.revoked) if (until <= now) this.revoked.delete(id);
     this.revoked.set(session.id, session.expiresAtMs);
+    if (this.revokedFile !== undefined) {
+      // Written whole and renamed, so a crash leaves the old list or the new one.
+      const tmp = `${this.revokedFile}.tmp`;
+      writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.revoked)), { mode: 0o600 });
+      renameSync(tmp, this.revokedFile);
+    }
   }
 }
 
@@ -262,7 +283,10 @@ export class LoginLimiter {
     return { allowed: true };
   }
 
-  /** The attempt had a wrong password. Returns the lockout it starts, s (0: none yet). */
+  /**
+   * Counts a failure. The gateway calls it for every admitted attempt before the password is read,
+   * and `succeed` clears it if the password was right. Returns the lockout it starts, s (0: none yet).
+   */
   fail(address: string): number {
     const now = this.now();
     const key = addressKey(address);

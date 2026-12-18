@@ -556,6 +556,9 @@ export class Gateway {
       page(res, 429, loginPage(`Too many attempts. Try again in ${verdict.retryAfterS} s.`));
       return;
     }
+    // Counted as a failure now, before the body arrives, and cleared if the password is right:
+    // many slow requests started a second apart cannot slip past the lockout together.
+    const lockS = remote.auth.limiter.fail(address);
     const type = req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
     if (type !== "application/x-www-form-urlencoded") {
       req.resume();
@@ -566,7 +569,6 @@ export class Gateway {
       (body) => {
         const password = new URLSearchParams(body).get("password") ?? "";
         if (!remote.auth.checkPassword(password)) {
-          const lockS = remote.auth.limiter.fail(address);
           this.o.onSecurityEvent?.(
             `failed login from ${address}${lockS > 0 ? `: locked out for ${lockS} s` : ""}`,
           );

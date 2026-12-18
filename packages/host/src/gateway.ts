@@ -85,6 +85,11 @@ export interface AircraftInfo {
   message: AircraftMessage;
   /** Actuator of each entry of `StateMessage.motors`, in order. */
   motorActuators: string[];
+  /**
+   * For each of the message's `flaps` (#35): its actuator and its index in the model's flaps
+   * (`TruthState.flapDeflectionsRad`), -1 for a flap without a servo (it stays at neutral).
+   */
+  flaps: { actuator: string; modelIndex: number }[];
 }
 
 /** `aero`: which aero bake the flight uses (#15), for the browser to show; left out if unknown. */
@@ -97,6 +102,10 @@ export function describeAircraft(
   const slots = skeleton.slots.filter((s) => s.kind === "motor");
   return {
     motorActuators: slots.map((s) => s.actuatorId),
+    flaps: (skeleton.flaps ?? []).map((f) => ({
+      actuator: f.actuatorId,
+      modelIndex: (model.flaps ?? []).findIndex((m) => m.actuatorId === f.actuatorId),
+    })),
     message: {
       v: PROTOCOL_VERSION,
       type: "aircraft",
@@ -162,10 +171,16 @@ export function sessionMessage(state: SessionState, status: FirmwareStatus): Ses
   };
 }
 
+/**
+ * The state message. `flaps` (#35): the aircraft's flaps in the order of its aircraft message,
+ * with the servo command each gets and its index in the truth's deflections (-1: no servo);
+ * left out or empty for an aircraft without flaps.
+ */
 export function stateMessage(
   truth: TruthState,
   motors: number[],
   rtf: number | undefined,
+  flaps: { command: number; modelIndex: number }[] = [],
 ): StateMessage {
   return {
     v: PROTOCOL_VERSION,
@@ -176,6 +191,10 @@ export function stateMessage(
     motors,
     rtf: rtf ?? null,
     vel_ned: truth.velocityNed,
+    ...(flaps.length > 0 && {
+      flap_commands: flaps.map((f) => f.command),
+      flap_angles: flaps.map((f) => truth.flapDeflectionsRad?.[f.modelIndex] ?? 0),
+    }),
   };
 }
 
@@ -397,7 +416,11 @@ export class Gateway {
     }
     this.lastSentT = truth.timeS;
     const motors = (this.aircraft?.motorActuators ?? []).map((id) => frame.actuators[id] ?? 0);
-    this.broadcast(stateMessage(truth, motors, this.o.realTimeFactor?.()), true);
+    const flaps = (this.aircraft?.flaps ?? []).map((f) => ({
+      command: frame.actuators[f.actuator] ?? 0,
+      modelIndex: f.modelIndex,
+    }));
+    this.broadcast(stateMessage(truth, motors, this.o.realTimeFactor?.(), flaps), true);
   };
 
   private accept(ws: WebSocket, login: SessionInfo | undefined): void {

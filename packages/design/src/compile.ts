@@ -3,8 +3,8 @@
 // No I/O. Contract: docs/07-architecture.md section 3.
 import { AircraftFileError } from "@drone-sim/aircraft";
 import type { AeroTables } from "./aero-tables.js";
-import { aircraftMass, fileStructureMass, type MassProperties } from "./mass.js";
 import { flapActuators } from "./flaps.js";
+import { aircraftMass, fileStructureMass, type MassProperties } from "./mass.js";
 import { washedAreas, wingAreaM2 } from "./prop-wash.js";
 import { rotorCurves } from "./propulsion.js";
 import type { BatteryModel, ContactPoint, Curve, Rotor, SimModel, Vec3 } from "./sim-model.js";

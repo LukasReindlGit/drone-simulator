@@ -2,9 +2,9 @@
 // Deterministic: no I/O, no wall clock, no randomness. The same calls give bit-identical states.
 import type { ActuatorId, AeroModel, Mat3, SimModel, Vec3, WashedArea } from "@drone-sim/design";
 import { aeroSource } from "./aero.js";
-import { commandedDeflectionRad, flapSource, servoStep } from "./flap.js";
 import { type BatteryState, batteryState, checkBattery, drain } from "./battery.js";
 import { checkCurve, interpolate } from "./curve.js";
+import { commandedDeflectionRad, flapSource, servoStep } from "./flap.js";
 import {
   type BodyState,
   contactSource,

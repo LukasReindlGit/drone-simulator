@@ -13,6 +13,17 @@ export const VIEW_LABEL: Readonly<Record<CameraView, string>> = {
 
 /** Where an RC pilot stands: 10 m south of the pad, eyes 1.7 m above the ground. */
 export const PILOT_EYE: V3 = [0, 1.7, 10];
+/** Chase camera: extra distance behind per m/s of speed, m (named choice, see `cameraGoal`). */
+export const CHASE_SECONDS_BEHIND = 0.15;
+/** Chase camera lag at rest, s, and its floor at speed (named choices: the lag times the speed is the distance the aircraft gets ahead). */
+export const CHASE_TAU_S = 0.35;
+export const CHASE_TAU_MIN_S = 0.1;
+
+/** The chase camera's follow time constant at `speedMps`: shorter as the aircraft gets faster, never below `CHASE_TAU_MIN_S`. */
+export function chaseTauS(speedMps: number): number {
+  return Math.max(CHASE_TAU_MIN_S, CHASE_TAU_S - 0.01 * Math.max(0, speedMps));
+}
+
 /** The camera never goes lower than this above the ground, m. */
 export const MIN_CAMERA_HEIGHT_M = 0.3;
 
@@ -41,13 +52,16 @@ export function cameraGoal(
   aircraft: V3,
   headingNe: readonly [number, number],
   sizeM: number,
+  speedMps = 0,
 ): CameraPose {
   const [ax, ay, az] = aircraft;
   switch (view) {
     case "chase": {
       // Close enough that the aircraft fills a clear part of the frame (about a third of the
       // height at a 55° field of view) while the pad and the next ring stay in view ahead.
-      const distance = Math.max(1.1, sizeM * 4.5);
+      // Faster, further back (named choice: 0.15 s of flight more), so a plane at 25 m/s is not
+      // a dot ahead of a camera that lags its goal.
+      const distance = Math.max(1.1, sizeM * 4.5) + CHASE_SECONDS_BEHIND * speedMps;
       // North is -z, east is +x in the render world.
       const fx = headingNe[1];
       const fz = -headingNe[0];

@@ -7,7 +7,11 @@ import {
   type PilotInput,
   PROTOCOL_VERSION,
 } from "@drone-sim/protocol";
-import { THROTTLE_HOLD as BEGINNER_THROTTLE_HOLD, manualThrottle } from "./beginner.js";
+import {
+  THROTTLE_HOLD as BEGINNER_THROTTLE_HOLD,
+  manualThrottle,
+  speedThrottle,
+} from "./beginner.js";
 
 /** The part of the Gamepad API this module reads. A real `Gamepad` fits. */
 export interface GamepadLike {
@@ -80,12 +84,28 @@ export const MAPPING: readonly MappingRow[] = [
 export const BEGINNER_MAPPING: readonly MappingRow[] = [
   { control: "Take off", gamepad: "–", keyboard: "T" },
   { control: "Land", gamepad: "–", keyboard: "L" },
+  { control: "Fly like a plane", gamepad: "–", keyboard: "F" },
+  { control: "Back to hover", gamepad: "–", keyboard: "H" },
   { control: "Up / down", gamepad: "–", keyboard: "W / S" },
   { control: "Turn left / right", gamepad: "–", keyboard: "A / D" },
   { control: "Move forward / back", gamepad: "–", keyboard: "↑ / ↓" },
   { control: "Move left / right", gamepad: "–", keyboard: "← / →" },
   { control: "Change the view", gamepad: "–", keyboard: "C" },
   { control: "Start over on the pad", gamepad: "–", keyboard: "R" },
+];
+
+/**
+ * The beginner screen's keys while the aircraft flies as a plane (#37): the same keys, other
+ * meanings. The arrows are the stick: left/right bank and turn, up pushes the nose down (dive),
+ * down pulls it up (climb); W/S are the throttle (speed).
+ */
+export const PLANE_MAPPING: readonly MappingRow[] = [
+  { control: "Back to hover", gamepad: "–", keyboard: "H" },
+  { control: "Land (hover first)", gamepad: "–", keyboard: "L" },
+  { control: "Steer left / right", gamepad: "–", keyboard: "← / →" },
+  { control: "Dive / climb", gamepad: "–", keyboard: "↑ / ↓" },
+  { control: "Speed up / slow down", gamepad: "–", keyboard: "W / S" },
+  { control: "Change the view", gamepad: "–", keyboard: "C" },
 ];
 
 /** Mode switch position of each mode button (`PilotInput.buttons.mode`; the profile's `MODE_SWITCH`). */
@@ -192,6 +212,11 @@ export class PilotController {
    * arm and mode keys do nothing: the Take off and Land buttons own the switches.
    */
   beginner = false;
+  /**
+   * Plane flight (#37, beginner mode): W/S and the left stick up/down are the speed (the throttle
+   * around the cruise throttle) instead of the climb rate.
+   */
+  planeFlight = false;
   /** The throttle the take-off assist wants while the pilot is not pushing up or down. */
   assistThrottle: number | undefined;
   /** Up (+1), down (-1) or 0: what the pilot's keys or left stick ask of the height, as of the last `read`. */
@@ -311,6 +336,7 @@ export class PilotController {
 
   /** Beginner throttle: the pilot's push, else the assist's, else the hold position. */
   private beginnerThrottle(): number {
+    if (this.planeFlight) return speedThrottle(this.manualClimb);
     if (this.manualClimb !== 0) return manualThrottle(this.manualClimb);
     return this.assistThrottle ?? THROTTLE_HOLD;
   }
@@ -351,6 +377,8 @@ const OWNED_KEYS: Readonly<Record<string, true>> = {
   KeyR: true,
   KeyT: true,
   KeyL: true,
+  KeyF: true,
+  KeyH: true,
 };
 
 /**

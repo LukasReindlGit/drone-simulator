@@ -40,7 +40,12 @@ scripts/sitl.sh logs                                     # SITL console output
 scripts/sitl.sh stop                                     # SIGTERM, waits until the container is gone
 scripts/sitl-smoke.sh                                    # build + start + smoke test + stop
 scripts/sitl-hover.sh                                    # build + start + closed-loop hover + stop
+scripts/sitl-session.sh                                  # build + start + session, kill SITL mid-flight
 ```
+
+`scripts/sitl-session.sh` starts SITL the same way, flies the session (`packages/host/src/session-sitl.test.ts`)
+up to a hover, and kills the container with `docker kill` once the test writes a marker file. The
+test expects the session to end in `failed(sitl_exited)`.
 
 `scripts/sitl-hover.sh` starts SITL with `params/copter-tailsitter.parm` and `--speedup 100`, then flies
 the example X-wing tailsitter, compiled from `examples/x-wing-tailsitter/aircraft.yaml`, in free-run

@@ -24,6 +24,7 @@ scripts/node.sh pnpm format         # format all files with Biome
 scripts/node.sh pnpm <command>      # any other pnpm command
 scripts/sitl-smoke.sh               # build the pinned ArduPlane SITL image and smoke-test it (CI job)
 scripts/sitl-hover.sh               # closed-loop hover of the X-wing tailsitter on real SITL (CI job)
+scripts/sitl-session.sh             # the session on real SITL, SITL killed mid-flight (CI job)
 scripts/sitl.sh start --params FILE # run SITL with the JSON backend; see docker/sitl/README.md
 ```
 

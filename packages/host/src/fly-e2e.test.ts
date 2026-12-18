@@ -396,11 +396,9 @@ describe.skipIf(url === undefined || chromiumPath === undefined)("flying with th
           }
         };
         const hud = (id: string) => p.locator(`#${id}`).innerText();
-        await waitFor(
-          "ready to arm",
-          (x) => x.session?.state === "flying" && x.session.ready_to_arm === true,
-          240,
-        );
+        // Not "ready to arm": after the first test the firmware may sit in QLAND (no pilot, so a
+        // failsafe), which is not armable until Take off selects the hover mode.
+        await waitFor("flying", (x) => x.session?.state === "flying", 240);
         const start = d?.lastPosNed;
         const distance = (x: DebugInfo) =>
           start === undefined || x.lastPosNed === undefined

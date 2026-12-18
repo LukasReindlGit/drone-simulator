@@ -321,10 +321,10 @@ describe.skipIf(chromiumPath === undefined)("the phone controls in a headless br
       if (shotDir !== undefined) {
         await bPage.screenshot({ path: `${shotDir}/phone-landscape-beginner.png` });
       }
-      // This flight (a fake firmware) never reports "ready to arm" and nothing was started: Take
-      // off waits and Land has nothing to land. The buttons doing their jobs is flown on SITL
-      // (scripts/fly-e2e.sh).
-      expect(await bPage.locator("#touch-takeoff").isDisabled()).toBe(true);
+      // Nothing started yet: Land has nothing to land. (This fake firmware never arms and its
+      // flight ends in an error after a while, so what the buttons do is flown on SITL:
+      // scripts/fly-e2e.sh.)
+      expect(await bPage.evaluate("window.__droneSim.assistPhase")).toBe("idle");
       expect(await bPage.locator("#touch-land").isDisabled()).toBe(true);
       expect(errors).toEqual([]);
 

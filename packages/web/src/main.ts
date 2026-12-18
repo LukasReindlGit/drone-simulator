@@ -181,9 +181,11 @@ function updateHud(): void {
   document.body.dataset.armed = String(session?.armed === true);
   document.body.dataset.ready = String(session?.ready_to_arm === true);
   document.body.dataset.phase = assist.phase;
-  // Take off only from the ground; Land only once the motors have been asked to start.
+  // Take off only from the ground, and not waiting for "ready to arm": a firmware sitting in QLAND
+  // (after a failsafe) is not armable until Take off has selected the hover mode. Land only once
+  // the motors have been asked to start.
   for (const button of [beginnerUi.takeoff, touchFlight.takeoff]) {
-    button.disabled = assist.phase !== "idle" || !o.flying || !o.readyToArm;
+    button.disabled = assist.phase !== "idle" || !o.flying;
   }
   for (const button of [beginnerUi.land, touchFlight.land]) {
     button.disabled = assist.phase === "idle" || assist.phase === "landing";

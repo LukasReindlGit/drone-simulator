@@ -1,6 +1,7 @@
-// Headless closed-loop hover (#6): unmodified ArduPlane SITL flies the hardcoded X-wing tailsitter
-// on our physics, motors only, with a scripted pilot: arm, climb to 3 m, hover 10 s, check that
-// each stick moves the aircraft the right way, land, disarm.
+// Headless closed-loop hover (#6, #27): unmodified ArduPlane SITL flies the example X-wing
+// tailsitter, compiled from examples/x-wing-tailsitter/aircraft.yaml, on our physics, motors only,
+// with a scripted pilot: arm, climb to 3 m, hover 10 s, check that each stick moves the aircraft
+// the right way, land, disarm.
 //
 // Skipped unless SITL_HOVER=1. scripts/sitl-hover.sh starts SITL with the copter-tailsitter
 // parameter file (docker/sitl/params/copter-tailsitter.parm, checked against the profile by
@@ -19,9 +20,13 @@ import {
 } from "@drone-sim/physics";
 import { describe, expect, test } from "vitest";
 import { crashReason } from "./crash.js";
+import {
+  compileExampleAircraft,
+  tailsitterRestHeightM,
+  tailsitterSpawn,
+} from "./example-aircraft.js";
 import { runFreeRun } from "./free-run.js";
 import { type HoverPhase, HoverScript, type StickCheck } from "./pilot.js";
-import { XWING_REST_HEIGHT_M, XWING_SPAWN, XWING_TAILSITTER } from "./xwing-tailsitter.js";
 
 const DEG = 180 / Math.PI;
 
@@ -42,7 +47,11 @@ function headingDeg(t: TruthState): number {
   return Math.atan2(belly[1], belly[0]) * DEG;
 }
 
-const heightOf = (t: TruthState) => -t.positionNed[2] - XWING_REST_HEIGHT_M;
+/** The compiled example aircraft (examples/x-wing-tailsitter), as SITL's parameter file assumes. */
+const MODEL = compileExampleAircraft().model;
+const REST_HEIGHT_M = tailsitterRestHeightM(MODEL);
+
+const heightOf = (t: TruthState) => -t.positionNed[2] - REST_HEIGHT_M;
 
 interface Range {
   min: number;
@@ -91,8 +100,8 @@ interface CheckResult {
 }
 
 describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane SITL", () => {
-  test("X-wing tailsitter: arm, climb to 3 m, hover 10 s, stick checks, land, disarm", async () => {
-    const model = XWING_TAILSITTER;
+  test("example X-wing tailsitter: arm, climb to 3 m, hover 10 s, stick checks, land, disarm", async () => {
+    const model = MODEL;
     const link = await ArduPilotJsonLink.open({
       address: "127.0.0.1",
       outputMap: COPTER_TAILSITTER.outputs(model),
@@ -132,7 +141,7 @@ describe.skipIf(process.env.SITL_HOVER !== "1")("closed-loop hover on ArduPlane 
         link,
         physics,
         env: STANDARD_ENVIRONMENT,
-        spawn: XWING_SPAWN,
+        spawn: tailsitterSpawn(model),
         pilot,
         rc: (p) => COPTER_TAILSITTER.rc(p),
         untilS: LIMIT_S,

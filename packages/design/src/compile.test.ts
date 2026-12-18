@@ -131,6 +131,46 @@ describe("compileAircraft: mass properties", () => {
     expect(model.inertiaBody[0][0]).toBeCloseTo(0.00614, 10);
   });
 
+  test("the file's hand-entered structure counts the same way", () => {
+    const text = `${file()}structure:
+  mass_kg: 0.18
+  cg_m: [-0.12, 0, 0]
+  inertia_kg_m2: [[0.001, 0, 0], [0, 0.002, 0], [0, 0, 0.003]]
+`;
+    const { model } = compileAircraft(loadAircraft(text));
+    // As in the test above.
+    expect(model.massKg).toBeCloseTo(0.5, 12);
+    expect(model.cgBody[0]).toBeCloseTo(-0.0792, 12);
+    expect(model.inertiaBody[0][0]).toBeCloseTo(0.00614, 10);
+  });
+
+  test("without inertia the file's structure is a point mass", () => {
+    const text = `${file()}structure: { mass_kg: 0.18, cg_m: [-0.12, 0, 0] }\n`;
+    // Ixx: on the x axis, a point mass adds nothing: 0.00514.
+    // Iyy: parts 0.0030315 about x = -0.05625 move to -0.0792: + 0.32 · 0.02295² = 0.000168545;
+    // the structure: 0.18 · 0.0408² = 0.000299635. Iyy = 0.00349968.
+    const { model } = compileAircraft(loadAircraft(text));
+    expect(model.inertiaBody[0][0]).toBeCloseTo(0.00514, 10);
+    expect(model.inertiaBody[1][1]).toBeCloseTo(0.00349968, 8);
+  });
+
+  test("the mass bake's structure replaces the file's", () => {
+    const text = `${file()}structure: { mass_kg: 5, cg_m: [-0.5, 0, 0] }\n`;
+    const { model } = compileAircraft(loadAircraft(text), {
+      structure: {
+        massKg: 0.18,
+        cgBody: [-0.12, 0, 0],
+        inertiaBody: [
+          [0.001, 0, 0],
+          [0, 0.002, 0],
+          [0, 0, 0.003],
+        ],
+      },
+    });
+    expect(model.massKg).toBeCloseTo(0.5, 12);
+    expect(model.cgBody[0]).toBeCloseTo(-0.0792, 12);
+  });
+
   test("an unmounted part does not count", () => {
     const text = file().replace("parts:\n", "parts:\n  spare: { kind: component, mass_kg: 1 }\n");
     expect(compileSimModel(loadAircraft(text)).massKg).toBeCloseTo(0.32, 12);

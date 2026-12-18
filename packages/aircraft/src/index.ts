@@ -13,6 +13,83 @@ const vec3 = z
   .length(3, "expected 3 numbers")
   .pipe(z.tuple([z.number(), z.number(), z.number()]));
 
+/** Relative tolerance of the inertia checks, against rounding in hand-entered values. */
+const INERTIA_TOLERANCE = 1e-9;
+
+/**
+ * Whether a symmetric 3×3 inertia tensor I can belong to a real body. With
+ * Σ = tr(I)/2·E - I, the body's second moment of mass ∫ r·rᵀ dm about the CG, I is physical
+ * if and only if Σ is positive semidefinite (Traversaro, Brossette, Escande, Nori, "Identification
+ * of fully physical consistent inertial parameters using optimization on manifolds", IROS 2016,
+ * section III). For a diagonal I that is Iᵢ ≥ 0 and the triangle inequalities Iₓ ≤ I_y + I_z, ...
+ * Checked by Sylvester's criterion for semidefinite matrices: every principal minor of Σ ≥ 0.
+ */
+export function inertiaIsPhysical(inertia: readonly (readonly number[])[]): boolean {
+  const at = (r: number, c: number) => inertia[r]?.[c] ?? Number.NaN;
+  const scale = Math.max(...[0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => Math.abs(at(r, c)))));
+  const tol = INERTIA_TOLERANCE * scale;
+  const trace = at(0, 0) + at(1, 1) + at(2, 2);
+  const s = (r: number, c: number) => (r === c ? trace / 2 : 0) - at(r, c);
+  const minor2 = (a: number, b: number) => s(a, a) * s(b, b) - s(a, b) * s(b, a);
+  const det =
+    s(0, 0) * (s(1, 1) * s(2, 2) - s(1, 2) * s(2, 1)) -
+    s(0, 1) * (s(1, 0) * s(2, 2) - s(1, 2) * s(2, 0)) +
+    s(0, 2) * (s(1, 0) * s(2, 1) - s(1, 1) * s(2, 0));
+  return (
+    [0, 1, 2].every((k) => s(k, k) >= -tol) &&
+    [minor2(0, 1), minor2(0, 2), minor2(1, 2)].every((m) => m >= -tol * scale) &&
+    det >= -tol * scale * scale
+  );
+}
+
+/**
+ * The printed structure's mass properties, entered by hand until the mass bake exists
+ * (docs/08-aerodynamics-and-mass.md): its mass, its CG (FRD from the nose datum) and, optionally,
+ * its inertia tensor about that CG in body axes. Without the tensor it counts as a point mass.
+ */
+const structureSchema = z
+  .strictObject({
+    mass_kg: z.number().positive(),
+    cg_m: vec3,
+    inertia_kg_m2: z
+      .array(z.unknown())
+      .length(3, "expected 3 rows")
+      .pipe(z.tuple([vec3, vec3, vec3]))
+      .optional(),
+  })
+  .superRefine((s, ctx) => {
+    const inertia = s.inertia_kg_m2;
+    // zod runs this refinement even when the shape is already rejected: check only a 3 × 3.
+    const wellFormed =
+      Array.isArray(inertia) &&
+      inertia.length === 3 &&
+      inertia.every((row) => Array.isArray(row) && row.length === 3 && row.every(Number.isFinite));
+    if (inertia === undefined || !wellFormed) return;
+    const scale = Math.max(...inertia.flat().map(Math.abs));
+    for (const [r, c] of [
+      [0, 1],
+      [0, 2],
+      [1, 2],
+    ] as const) {
+      if (Math.abs(inertia[r][c] - inertia[c][r]) > INERTIA_TOLERANCE * scale) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["inertia_kg_m2", r, c],
+          message: `must equal inertia_kg_m2[${c}][${r}]: an inertia tensor is symmetric`,
+        });
+        return;
+      }
+    }
+    if (!inertiaIsPhysical(inertia)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["inertia_kg_m2"],
+        message:
+          "no real body has this inertia: the moments must be positive and each at most the sum of the other two",
+      });
+    }
+  });
+
 /** A part placed freely (position and rotation) or in a slot of the skeleton. */
 const mountSchema = z
   .strictObject({
@@ -48,6 +125,8 @@ export const aircraftSchema = z
     }),
     parts: z.record(name, partSchema),
     mounts: z.array(mountSchema),
+    // Added in #27 without a version bump: optional, so every older file stays valid.
+    structure: structureSchema.optional(),
     skin: z
       .strictObject({
         file: name,

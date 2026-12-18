@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   type Aircraft,
   AircraftFileError,
+  inertiaIsPhysical,
   type Migration,
   migrateDocument,
   parseAircraft,
@@ -103,6 +104,93 @@ describe("invalid files", () => {
 
   test.each(["", "- a list", "a: [unclosed", "a: 1\na: 2", "a: *missing"])("%j", (text) => {
     expect(() => parseAircraft(text)).toThrow(AircraftFileError);
+  });
+});
+
+describe("structure", () => {
+  const STRUCTURE = `structure:
+  mass_kg: 0.4
+  cg_m: [-0.1, 0, 0]
+  inertia_kg_m2: [[0.01, 0, 0], [0, 0.006, 0], [0, 0, 0.006]]
+`;
+  const WITH = `${VALID}${STRUCTURE}`;
+
+  test("is optional, and loaded and kept when present", () => {
+    expect(parseAircraft(VALID).structure).toBeUndefined();
+    const aircraft = parseAircraft(WITH);
+    expect(aircraft.structure).toEqual({
+      mass_kg: 0.4,
+      cg_m: [-0.1, 0, 0],
+      inertia_kg_m2: [
+        [0.01, 0, 0],
+        [0, 0.006, 0],
+        [0, 0, 0.006],
+      ],
+    });
+    expect(parseAircraft(serializeAircraft(aircraft))).toEqual(aircraft);
+  });
+
+  test("the inertia is optional", () => {
+    const text = WITH.replace(/ {2}inertia_kg_m2: .*\n/, "");
+    expect(parseAircraft(text).structure).toEqual({ mass_kg: 0.4, cg_m: [-0.1, 0, 0] });
+  });
+
+  test.each([
+    ["a zero mass", "mass_kg: 0.4", "mass_kg: 0", "structure.mass_kg"],
+    ["a short CG", "cg_m: [-0.1, 0, 0]", "cg_m: [-0.1, 0]", "structure.cg_m"],
+    ["two rows", "[[0.01, 0, 0], [0, 0.006, 0], ", "[[0.01, 0, 0], ", "structure.inertia_kg_m2"],
+    ["a short row", "[0, 0.006, 0]", "[0, 0.006]", "structure.inertia_kg_m2[1]"],
+    ["an asymmetric tensor", "[[0.01, 0, 0]", "[[0.01, 0.001, 0]", "structure.inertia_kg_m2[0][1]"],
+    // 0.013 > 0.006 + 0.006: no body has one moment larger than the other two together.
+    ["a moment above the sum", "[[0.01,", "[[0.013,", "structure.inertia_kg_m2"],
+    ["a negative moment", "[0, 0, 0.006]]", "[0, 0, -0.006]]", "structure.inertia_kg_m2"],
+  ])("%s is rejected at %s", (_what, from, to, path) => {
+    expect(WITH).toContain(from);
+    expect(issuesOf(WITH.replace(from, to)).map((i) => i.path)).toContain(path);
+  });
+
+  test("an unknown key is rejected", () => {
+    expect(issuesOf(WITH.replace("mass_kg: 0.4", "mass_kg: 0.4\n  mass_g: 400"))).toContainEqual({
+      path: "structure.mass_g",
+      message: "unknown key",
+    });
+  });
+});
+
+describe("inertiaIsPhysical", () => {
+  test.each([
+    ["a point mass", [0, 0, 0], true],
+    ["a thin rod along x", [0, 1, 1], true],
+    ["a flat plate (Iz = Ix + Iy)", [1, 2, 3], true],
+    ["a moment above the sum", [1, 2, 3.01], false],
+    ["a negative moment", [-1, 2, 3], false],
+  ])("%s, diagonal", (_what, [x, y, z], physical) => {
+    expect(
+      inertiaIsPhysical([
+        [x as number, 0, 0],
+        [0, y as number, 0],
+        [0, 0, z as number],
+      ]),
+    ).toBe(physical);
+  });
+
+  test("a rotated tensor keeps its verdict", () => {
+    // diag(1, 2, 3) turned 45° about z: [[1.5, -0.5, 0], [-0.5, 1.5, 0], [0, 0, 3]].
+    expect(
+      inertiaIsPhysical([
+        [1.5, -0.5, 0],
+        [-0.5, 1.5, 0],
+        [0, 0, 3],
+      ]),
+    ).toBe(true);
+    // A product of inertia too large for the moments: Σ has the eigenvalue 1 - 2 = -1.
+    expect(
+      inertiaIsPhysical([
+        [1.5, -2, 0],
+        [-2, 1.5, 0],
+        [0, 0, 3],
+      ]),
+    ).toBe(false);
   });
 });
 

@@ -2,7 +2,7 @@
 // structure's mass properties from the mass bake) → the flat, numeric SimModel that physics flies.
 // No I/O. Contract: docs/07-architecture.md section 3.
 import { AircraftFileError } from "@drone-sim/aircraft";
-import { aircraftMass, type MassProperties } from "./mass.js";
+import { aircraftMass, fileStructureMass, type MassProperties } from "./mass.js";
 import { rotorCurves } from "./propulsion.js";
 import type { BatteryModel, ContactPoint, Curve, Rotor, SimModel, Vec3 } from "./sim-model.js";
 import type { LoadedAircraft } from "./templates.js";
@@ -43,7 +43,10 @@ export interface DesignWarning {
 }
 
 export interface CompileOptions {
-  /** The printed structure, from the mass bake. Without it only the parts have mass. */
+  /**
+   * The printed structure, from the mass bake. It replaces the file's hand-entered `structure`.
+   * Without either, only the parts have mass.
+   */
   structure?: MassProperties;
   /** For the thrust-to-weight warning, m/s². Standard gravity by default. */
   gravityMps2?: number;
@@ -66,7 +69,7 @@ export function compileAircraft(
   options: CompileOptions = {},
 ): CompiledAircraft {
   const { aircraft, skeleton } = loaded;
-  const mass = aircraftMass(loaded, options.structure);
+  const mass = aircraftMass(loaded, options.structure ?? fileStructureMass(loaded));
   const warnings: DesignWarning[] = [];
 
   const batteries = aircraft.mounts.flatMap((m) => {

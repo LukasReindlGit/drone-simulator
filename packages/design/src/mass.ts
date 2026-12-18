@@ -159,6 +159,18 @@ export function mountMasses(loaded: LoadedAircraft): MountMass[] {
 }
 
 /**
+ * The structure contribution entered by hand in the aircraft file (`structure`), if there is one.
+ * Without `inertia_kg_m2` it is a point mass at `cg_m` (named approximation: the structure's own
+ * inertia, mostly the wings', is then missing).
+ */
+export function fileStructureMass(loaded: LoadedAircraft): MassProperties | undefined {
+  const s = loaded.aircraft.structure;
+  if (s === undefined) return undefined;
+  if (s.inertia_kg_m2 === undefined) return pointMass(s.mass_kg, s.cg_m);
+  return { massKg: s.mass_kg, cgBody: s.cg_m, inertiaBody: s.inertia_kg_m2 };
+}
+
+/**
  * Total mass, CG and inertia of the aircraft: every mounted part, plus the printed structure if
  * it is given. Parts that are listed but not mounted do not count.
  */

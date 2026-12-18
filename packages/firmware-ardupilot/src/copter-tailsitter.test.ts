@@ -2,13 +2,18 @@ import type { SimModel, Vec3 } from "@drone-sim/physics";
 import { NEUTRAL_PILOT } from "@drone-sim/protocol";
 import { describe, expect, test } from "vitest";
 import {
+  ARDUPILOT_MOTOR_DEFAULTS,
   actuatorToThrust,
   bodyToCopterFrame,
   COPTER_TAILSITTER,
   checkQuadXTailsitter,
+  controlAuthority,
   hoverCommand,
   hoverThrottle,
   MODE_SWITCH,
+  motorModel,
+  rateGains,
+  thrustToActuator,
 } from "./copter-tailsitter.js";
 import { validateOutputMap } from "./outputs.js";
 import { formatParamFile } from "./params.js";
@@ -66,6 +71,9 @@ const MODEL: SimModel = {
   },
 };
 
+/** MODEL at 2.5 kg: a hover throttle in the middle of ArduPilot's range. */
+const HEAVY: SimModel = { ...MODEL, massKg: 2.5 };
+
 const withRotor = (i: number, change: Partial<Rotor>): SimModel => ({
   ...MODEL,
   rotors: MODEL.rotors.map((r, j) => (j === i ? { ...r, ...change } : r)),
@@ -119,14 +127,30 @@ describe("motor model and hover throttle", () => {
     expect(actuatorToThrust(1)).toBe(1);
   });
 
+  test("thrustToActuator inverts it, as Thrust_Linearization::thrust_to_actuator", () => {
+    // t = 0.3375: x = (-0.35 + √(0.1225 + 4·0.65·0.3375)) / 1.3 = (-0.35 + 1) / 1.3 = 0.5 → 0.55.
+    expect(thrustToActuator(0.3375)).toBeCloseTo(0.55, 12);
+    expect(thrustToActuator(0)).toBe(0.15);
+    expect(thrustToActuator(1)).toBeCloseTo(0.95, 12);
+    for (const a of [0.2, 0.4, 0.7, 0.9])
+      expect(thrustToActuator(actuatorToThrust(a))).toBeCloseTo(a, 12);
+    // Zero expo is linear.
+    const linear = { ...ARDUPILOT_MOTOR_DEFAULTS, thrustExpo: 0 };
+    expect(thrustToActuator(0.5, linear)).toBeCloseTo(0.55, 12);
+  });
+
   test("hover command: the rotors carry the weight", () => {
     // 4 rotors · 10 N · c = 1 kg · 9.80665 m/s² → c = 0.24516625.
     expect(hoverCommand(MODEL)).toBeCloseTo(0.24516625, 9);
   });
 
   test("hover throttle: ArduPilot's thrust fraction at the hover command, to 0.001", () => {
-    // x = (0.24516625 - 0.15) / 0.8 = 0.11895781; 0.65·x² + 0.35·x = 0.0508334 → 0.051.
-    expect(hoverThrottle(MODEL)).toBe(0.051);
+    // Default motor model: x = (0.24516625 - 0.15) / 0.8 = 0.11895781;
+    // 0.65·x² + 0.35·x = 0.0508334 → 0.051.
+    expect(hoverThrottle(MODEL, ARDUPILOT_MOTOR_DEFAULTS)).toBe(0.051);
+    // HEAVY's own motor model (SPIN_MIN 0.123): c = 2.5 · 9.80665 / 40 = 0.61291563,
+    // x = (0.61291563 - 0.123) / 0.827 = 0.59240100; 0.65·x² + 0.35·x = 0.4354517 → 0.435.
+    expect(hoverThrottle(HEAVY)).toBe(0.435);
   });
 
   test("an aircraft the rotors cannot lift is rejected", () => {
@@ -134,9 +158,78 @@ describe("motor model and hover throttle", () => {
   });
 });
 
+describe("motor model from the thrust curves", () => {
+  test("SPIN_MIN: all rotors lift the reference's 0.2003 of the weight", () => {
+    // 40 N · c = 0.2003 · 2.5 kg · 9.80665 m/s² = 4.9106799 N → c = 0.12276700 → 0.123.
+    expect(motorModel(HEAVY)).toEqual({ ...ARDUPILOT_MOTOR_DEFAULTS, spinMin: 0.123 });
+  });
+
+  test("SPIN_ARM follows SPIN_MIN down, never above it", () => {
+    // 40 N · c = 0.2003 · 1 kg · 9.80665 m/s² = 1.9642720 N → c = 0.0491068 → 0.049.
+    expect(motorModel(MODEL)).toEqual({
+      ...ARDUPILOT_MOTOR_DEFAULTS,
+      spinMin: 0.049,
+      spinArm: 0.049,
+    });
+  });
+
+  test("a SPIN_MIN above the firmware's 0.3 is rejected", () => {
+    // Thrust only starts at 0.35: per rotor 1.9642720 / 4 = 0.491068 N at
+    // c = 0.35 + 0.65 · (0.491068 - 0.01) / 9.99 = 0.38130.
+    const late = {
+      ...MODEL,
+      rotors: MODEL.rotors.map((r) => ({
+        ...r,
+        thrustCurveN: [
+          [0, 0],
+          [0.35, 0.01],
+          [1, 10],
+        ] as [number, number][],
+      })),
+    };
+    expect(() => motorModel(late)).toThrow("Q_M_SPIN_MIN would be 0.381");
+  });
+});
+
+describe("control authority and rate gains", () => {
+  test("authority: the mixer's 0.5 per motor through the motor model and the curves", () => {
+    // Hover demand t = 0.4354517 (see the hover throttle test). x(t ± 0.02) = 0.6100760 and
+    // 0.5743580, so dx/dt = 0.0357180 / 0.04 = 0.892950; da/dt = 0.827 · 0.892950 = 0.738470
+    // and dT/dt = 10 N · 0.738470 = 7.38470 N, dQ/dt = 0.0738470 N·m.
+    // Roll and pitch: 4 · 0.5 · 0.1 m · 7.38470 N / 0.01 kg·m² = 147.694 rad/s².
+    // Yaw: 4 · 0.5 · 0.0738470 N·m / 0.01 kg·m² = 14.7694 rad/s².
+    const a = controlAuthority(HEAVY);
+    expect(a.roll).toBeCloseTo(147.694, 2);
+    expect(a.pitch).toBeCloseTo(147.694, 2);
+    expect(a.yaw).toBeCloseTo(14.7694, 3);
+  });
+
+  test("authority uses the inertia about each copter axis: roll I_zz, pitch I_yy, yaw I_xx", () => {
+    const a = controlAuthority({
+      ...HEAVY,
+      inertiaBody: [
+        [0.02, 0, 0],
+        [0, 0.04, 0],
+        [0, 0, 0.05],
+      ],
+    });
+    expect(a.roll).toBeCloseTo(147.694 / 5, 2);
+    expect(a.pitch).toBeCloseTo(147.694 / 4, 2);
+    expect(a.yaw).toBeCloseTo(14.7694 / 2, 3);
+  });
+
+  test("rate gains: the defaults times the reference's authority over the aircraft's", () => {
+    // Roll, pitch: k = 132.684 / 147.694 = 0.898371; yaw: k = 12.7938 / 14.7694 = 0.866237.
+    const g = rateGains(HEAVY);
+    expect(g.roll).toEqual({ p: 0.2246, i: 0.2246, d: 0.003234, ff: 0 });
+    expect(g.pitch).toEqual({ p: 0.2246, i: 0.2246, d: 0.003234, ff: 0.1797 });
+    expect(g.yaw).toEqual({ p: 0.1559, i: 0.1559, d: 0, ff: 0.1732 });
+  });
+});
+
 describe("COPTER_TAILSITTER profile", () => {
   test("parameters: copter-motor-only tailsitter, quad X, motors on SERVO5..8, switches", () => {
-    const p = COPTER_TAILSITTER.params(MODEL);
+    const p = COPTER_TAILSITTER.params(HEAVY);
     expect(Object.fromEntries(p)).toMatchObject({
       Q_ENABLE: 1,
       Q_FRAME_CLASS: 1,
@@ -149,7 +242,6 @@ describe("COPTER_TAILSITTER profile", () => {
       SERVO6_FUNCTION: 34,
       SERVO7_FUNCTION: 35,
       SERVO8_FUNCTION: 36,
-      Q_M_THST_HOVER: 0.051,
       FLTMODE_CH: 5,
       FLTMODE1: 18,
       FLTMODE4: 19,
@@ -160,6 +252,37 @@ describe("COPTER_TAILSITTER profile", () => {
     });
     // Every name is one ArduPilot accepts, every value finite.
     expect(() => formatParamFile(p)).not.toThrow();
+  });
+
+  test("parameters: motor model, hover throttle and rate gains derived from the model", () => {
+    // Values from the motor model, hover throttle and rate gain tests above.
+    expect(Object.fromEntries(COPTER_TAILSITTER.params(HEAVY))).toMatchObject({
+      Q_M_SPIN_ARM: 0.1,
+      Q_M_SPIN_MIN: 0.123,
+      Q_M_SPIN_MAX: 0.95,
+      Q_M_THST_EXPO: 0.65,
+      Q_M_THST_HOVER: 0.435,
+      Q_A_RAT_RLL_P: 0.2246,
+      Q_A_RAT_RLL_I: 0.2246,
+      Q_A_RAT_RLL_D: 0.003234,
+      Q_A_RAT_RLL_FF: 0,
+      Q_A_RAT_PIT_P: 0.2246,
+      Q_A_RAT_PIT_FF: 0.1797,
+      Q_A_RAT_YAW_P: 0.1559,
+      Q_A_RAT_YAW_I: 0.1559,
+      Q_A_RAT_YAW_D: 0,
+      Q_A_RAT_YAW_FF: 0.1732,
+    });
+  });
+
+  test("parameters refuse a hover throttle outside the firmware's 0.125..0.6875", () => {
+    // MODEL, 1 kg on 40 N: SPIN_MIN 0.049, x = (0.24516625 - 0.049) / 0.901 = 0.2177206;
+    // 0.65·x² + 0.35·x = 0.1070137 → 0.107, below 0.125.
+    expect(() => COPTER_TAILSITTER.params(MODEL)).toThrow("Q_M_THST_HOVER would be 0.107");
+    // 3.9 kg on 40 N: SPIN_MIN 0.192, hover command 0.95615, above SPIN_MAX: thrust fraction 1.
+    expect(() => COPTER_TAILSITTER.params({ ...MODEL, massKg: 3.9 })).toThrow(
+      "Q_M_THST_HOVER would be 1",
+    );
   });
 
   test("parameters and outputs refuse a model with the wrong motor layout", () => {
@@ -212,7 +335,7 @@ describe("COPTER_TAILSITTER profile", () => {
   test("mode switch positions select FLTMODE1, 4 and 6 (ArduPilot's six PWM bands)", () => {
     // read_6pos_switch bands: <1231 → 1, 1491..1620 → 4, ≥1750 → 6.
     expect(MODE_SWITCH.map((m) => m.pwmUs)).toEqual([1000, 1500, 2000]);
-    const p = Object.fromEntries(COPTER_TAILSITTER.params(MODEL));
+    const p = Object.fromEntries(COPTER_TAILSITTER.params(HEAVY));
     expect([p.FLTMODE1, p.FLTMODE4, p.FLTMODE6]).toEqual([18, 19, 20]);
     expect(MODE_SWITCH.map((m) => m.mode)).toEqual(["QHOVER", "QLOITER", "QLAND"]);
   });

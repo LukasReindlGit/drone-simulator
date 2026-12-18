@@ -115,23 +115,125 @@ function stickPwm(x: number): number {
   return Math.round(1500 + 500 * Math.min(1, Math.max(-1, x)));
 }
 
+/** ArduPilot's motor model parameters (Q_M_SPIN_ARM, _MIN, _MAX, Q_M_THST_EXPO). */
+export interface MotorModel {
+  readonly spinArm: number;
+  readonly spinMin: number;
+  readonly spinMax: number;
+  readonly thrustExpo: number;
+}
+
+/**
+ * The firmware's defaults (AP_MotorsMulticopter.h: AP_MOTORS_SPIN_ARM_DEFAULT 0.10,
+ * AP_MOTORS_SPIN_MIN_DEFAULT 0.15, AP_MOTORS_SPIN_MAX_DEFAULT 0.95, AP_MOTORS_THST_EXPO_DEFAULT
+ * 0.65, Plane-4.7.3). The profile keeps SPIN_MAX and THST_EXPO and derives SPIN_MIN
+ * (`motorModel`).
+ */
+export const ARDUPILOT_MOTOR_DEFAULTS: MotorModel = {
+  spinArm: 0.1,
+  spinMin: 0.15,
+  spinMax: 0.95,
+  thrustExpo: 0.65,
+};
+
 /**
  * ArduPilot's motor model: actuator output (0..1 of the PWM range, the physics' motor command)
  * → expected thrust as a fraction of the maximum (Thrust_Linearization::actuator_to_thrust in
  * AP_Motors_Thrust_Linearization.cpp): with x = (a - spinMin) / (spinMax - spinMin),
  * thrust = e·x² + (1 - e)·x. The firmware inverts this to linearise its thrust demand.
  */
-export const MOTOR_MODEL = {
-  spinArm: 0.1,
-  spinMin: 0.15,
-  spinMax: 0.95,
-  thrustExpo: 0.65,
-} as const;
-
-export function actuatorToThrust(actuator: number): number {
-  const { spinMin, spinMax, thrustExpo: e } = MOTOR_MODEL;
+export function actuatorToThrust(
+  actuator: number,
+  motor: MotorModel = ARDUPILOT_MOTOR_DEFAULTS,
+): number {
+  const { spinMin, spinMax, thrustExpo: e } = motor;
   const x = Math.min(1, Math.max(0, (actuator - spinMin) / (spinMax - spinMin)));
   return e * x * x + (1 - e) * x;
+}
+
+/**
+ * The inverse, as the firmware applies it to every thrust demand t (Thrust_Linearization::
+ * thrust_to_actuator and apply_thrust_curve_and_volt_scaling, with no battery scaling and
+ * lift_max 1): x = ((e - 1) + √((1 - e)² + 4·e·t)) / (2·e), a = spinMin + (spinMax - spinMin)·x.
+ */
+export function thrustToActuator(
+  thrust: number,
+  motor: MotorModel = ARDUPILOT_MOTOR_DEFAULTS,
+): number {
+  const { spinMin, spinMax, thrustExpo: e } = motor;
+  const t = Math.min(1, Math.max(0, thrust));
+  const x = e === 0 ? t : (e - 1 + Math.sqrt((1 - e) * (1 - e) + 4 * e * t)) / (2 * e);
+  return spinMin + (spinMax - spinMin) * Math.min(1, Math.max(0, x));
+}
+
+/** Total thrust of the rotors along the nose (up in hover) at motor command c, N. */
+function liftAt(model: SimModel, c: number): number {
+  return model.rotors.reduce(
+    (sum, r) => sum + r.thrustAxisBody[0] * interpolate(r.thrustCurveN, c),
+    0,
+  );
+}
+
+/** The command 0..1 at which the rotors together lift `targetN`, by bisection (thrust grows). */
+function commandForLift(model: SimModel, targetN: number): number {
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2;
+    if (liftAt(model, mid) < targetN) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * The reference airframe: the hand-written X-wing of the first closed-loop hover (#6,
+ * packages/host/src/xwing-tailsitter.ts), which flew, held 3 m and landed on SITL with the
+ * firmware's own motor model and rate gains. The profile keeps the two dimensionless quantities
+ * that decide how that closed loop behaves, so every aircraft gets the loop the reference had:
+ *
+ * - `thrustFloorRatio`: all rotors at Q_M_SPIN_MIN together lift this fraction of the weight.
+ *   Reference: 4 · T(0.15) / (m·g) = 4 · 0.34375 N / (0.7 kg · 9.80665 m/s²) = 0.2003.
+ * - `authority`: angular acceleration per unit of the rate controller's output about the copter
+ *   frame's roll, pitch and yaw axes at hover, rad/s² (`controlAuthority`, the reference's value).
+ *
+ * The host's tests recompute both from the reference model, so they cannot drift from it.
+ */
+export const REFERENCE_AIRFRAME = {
+  thrustFloorRatio: 0.2003,
+  authority: { roll: 132.684, pitch: 132.684, yaw: 12.7938 },
+} as const;
+
+/** ArduPilot refuses to arm above this Q_M_SPIN_MIN (AP_MotorsMulticopter::arming_checks). */
+const SPIN_MIN_MAX = 0.3;
+/** The range ArduPilot clamps Q_M_THST_HOVER to (AP_MOTORS_THST_HOVER_MIN / _MAX). */
+const THST_HOVER_RANGE = [0.125, 0.6875] as const;
+
+/**
+ * ArduPilot's motor model for this aircraft. Q_M_SPIN_MIN is the command at which all rotors
+ * together lift `REFERENCE_AIRFRAME.thrustFloorRatio` of the weight (Σ Tᵢ(SPIN_MIN) = r·m·g,
+ * solved by bisection on the thrust curves), rounded to 0.001. That is the reference's thrust
+ * floor: the lowest thrust the firmware commands in flight stays far enough below the weight to
+ * descend, land and steer down, and far enough above zero to keep the propellers turning.
+ * Q_M_SPIN_ARM stays at its default unless that is above SPIN_MIN (the firmware refuses to arm
+ * with SPIN_ARM > SPIN_MIN); SPIN_MAX and THST_EXPO keep their defaults.
+ * Throws if SPIN_MIN comes out above what the firmware accepts.
+ */
+export function motorModel(model: SimModel, gravityMps2 = STANDARD_GRAVITY_MPS2): MotorModel {
+  const floorN = REFERENCE_AIRFRAME.thrustFloorRatio * model.massKg * gravityMps2;
+  const spinMin = Math.round(commandForLift(model, floorN) * 1000) / 1000;
+  if (spinMin > SPIN_MIN_MAX) {
+    throw new RangeError(
+      `Q_M_SPIN_MIN would be ${spinMin}, above the ${SPIN_MIN_MAX} ArduPilot accepts: the rotors are too weak for this weight`,
+    );
+  }
+  if (spinMin <= 0)
+    throw new RangeError("Q_M_SPIN_MIN would be 0: the motors would stop in flight");
+  return {
+    ...ARDUPILOT_MOTOR_DEFAULTS,
+    spinMin,
+    spinArm: Math.min(ARDUPILOT_MOTOR_DEFAULTS.spinArm, spinMin),
+  };
 }
 
 /**
@@ -140,26 +242,142 @@ export function actuatorToThrust(actuator: number): number {
  */
 export function hoverCommand(model: SimModel, gravityMps2 = STANDARD_GRAVITY_MPS2): number {
   const weightN = model.massKg * gravityMps2;
-  const total = (c: number) =>
-    model.rotors.reduce((sum, r) => sum + r.thrustAxisBody[0] * interpolate(r.thrustCurveN, c), 0);
-  if (total(1) <= weightN) throw new RangeError("the rotors cannot lift the aircraft");
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0; i < 50; i++) {
-    const mid = (lo + hi) / 2;
-    if (total(mid) < weightN) lo = mid;
-    else hi = mid;
-  }
-  return (lo + hi) / 2;
+  if (liftAt(model, 1) <= weightN) throw new RangeError("the rotors cannot lift the aircraft");
+  return commandForLift(model, weightN);
 }
 
 /**
  * Q_M_THST_HOVER, the hover throttle the altitude controller starts from: the thrust fraction
- * ArduPilot's motor model expects at the hover command. Rounded to 0.001 so the parameter file
- * stays stable. The firmware keeps refining it in flight (Q_M_HOVER_LEARN, default on).
+ * ArduPilot's motor model (`motor`, the aircraft's own by default) expects at the hover command.
+ * Rounded to 0.001 so the parameter file stays stable. The firmware keeps refining it in flight
+ * (Q_M_HOVER_LEARN, default on).
  */
-export function hoverThrottle(model: SimModel): number {
-  return Math.round(actuatorToThrust(hoverCommand(model)) * 1000) / 1000;
+export function hoverThrottle(
+  model: SimModel,
+  motor: MotorModel = motorModel(model),
+  gravityMps2 = STANDARD_GRAVITY_MPS2,
+): number {
+  return Math.round(actuatorToThrust(hoverCommand(model, gravityMps2), motor) * 1000) / 1000;
+}
+
+/** A value per axis of the copter frame (roll, pitch, yaw as ArduPilot's VTOL controller sees them). */
+export interface PerAxis<T> {
+  roll: T;
+  pitch: T;
+  yaw: T;
+}
+
+/**
+ * Magnitude of every quad X motor's roll, pitch and yaw factor after AP_MotorsMatrix::
+ * normalise_rpy_factors, which scales each axis to ±0.5; the quad X's four motors at ±45° and
+ * ±135° (setup_quad_matrix) all have the same magnitude.
+ */
+const MIXER_FACTOR = 0.5;
+/** Step in the thrust demand for the slopes at hover, a fraction of the full range. */
+const SLOPE_STEP = 0.02;
+
+/**
+ * Control authority at hover, rad/s² per unit of the rate controller's output, per axis of the
+ * copter frame. The mixer turns an output u on one axis into a thrust demand ±0.5·u on each motor
+ * (`MIXER_FACTOR`, AP_MotorsMatrix::output_armed_stabilizing), the motor model turns the demand
+ * into a command (`thrustToActuator`), and the rotor curves give the thrust and the propeller
+ * torque. Linearised about the hover (a first-order Taylor expansion at the hover thrust demand,
+ * the slopes taken as central differences ±`SLOPE_STEP` on the curves):
+ *
+ *   roll:  α = Σᵢ 0.5·|yᵢ|·dTᵢ/dt / I_roll,   pitch: α = Σᵢ 0.5·|xᵢ|·dTᵢ/dt / I_pitch,
+ *   yaw:   α = Σᵢ 0.5·dQᵢ/dt / I_yaw,
+ *
+ * with xᵢ, yᵢ the rotor's position from the CG in the copter frame (`bodyToCopterFrame`), Tᵢ its
+ * thrust and Qᵢ its propeller torque, both over the thrust demand t (Euler's rotation equation
+ * about one principal axis, I·α = τ). The copter frame's roll, pitch and yaw axes are body z, y
+ * and -x, so I_roll = I_zz, I_pitch = I_yy, I_yaw = I_xx. Named approximations: products of
+ * inertia are left out (zero for a symmetric airframe), every motor sits at the common hover
+ * command, and the firmware's air density compensation is taken as 1.
+ */
+export function controlAuthority(
+  model: SimModel,
+  motor: MotorModel = motorModel(model),
+  gravityMps2 = STANDARD_GRAVITY_MPS2,
+): PerAxis<number> {
+  const tHover = actuatorToThrust(hoverCommand(model, gravityMps2), motor);
+  const lo = Math.max(0, tHover - SLOPE_STEP);
+  const hi = Math.min(1, tHover + SLOPE_STEP);
+  const slope = (curve: SimModel["rotors"][number]["thrustCurveN"]) =>
+    (interpolate(curve, thrustToActuator(hi, motor)) -
+      interpolate(curve, thrustToActuator(lo, motor))) /
+    (hi - lo);
+  const torque = { roll: 0, pitch: 0, yaw: 0 };
+  for (const r of model.rotors) {
+    const [x, y] = bodyToCopterFrame([
+      r.positionBody[0] - model.cgBody[0],
+      r.positionBody[1] - model.cgBody[1],
+      r.positionBody[2] - model.cgBody[2],
+    ]);
+    const dT = slope(r.thrustCurveN);
+    torque.roll += MIXER_FACTOR * Math.abs(y) * dT;
+    torque.pitch += MIXER_FACTOR * Math.abs(x) * dT;
+    torque.yaw += MIXER_FACTOR * slope(r.torqueCurveNm);
+  }
+  const inertia = model.inertiaBody;
+  return {
+    roll: torque.roll / inertia[2][2],
+    pitch: torque.pitch / inertia[1][1],
+    yaw: torque.yaw / inertia[0][0],
+  };
+}
+
+/** One axis of the rate controller: Q_A_RAT_<axis>_P, _I, _D, _FF. */
+export interface RateGains {
+  p: number;
+  i: number;
+  d: number;
+  ff: number;
+}
+
+/**
+ * The firmware's rate gains for a quad tailsitter at Plane-4.7.3: AC_AttitudeControl_Multi.h
+ * (AC_ATC_MULTI_RATE_RP_D 0.0036, YAW_D 0), overridden by QuadPlane's defaults_table
+ * (quadplane.cpp: RLL and PIT P 0.25, I 0.25) and then by Tailsitter's defaults_table_tailsitter
+ * (tailsitter.cpp: PIT_FF 0.2, YAW_FF 0.2, YAW_I 0.18). YAW_P is AC_ATC_MULTI_RATE_YAW_P 0.18.
+ * These flew the reference airframe (`REFERENCE_AIRFRAME`).
+ */
+export const DEFAULT_RATE_GAINS: PerAxis<RateGains> = {
+  roll: { p: 0.25, i: 0.25, d: 0.0036, ff: 0 },
+  pitch: { p: 0.25, i: 0.25, d: 0.0036, ff: 0.2 },
+  yaw: { p: 0.18, i: 0.18, d: 0, ff: 0.2 },
+};
+
+/** x to 4 significant digits, so the parameter file stays stable. */
+function significant4(x: number): number {
+  return Number(x.toPrecision(4));
+}
+
+/**
+ * Rate gains scaled to the aircraft so its rate loops are the reference's. On each axis the plant
+ * from the rate controller's output u to the body rate ω is an integrator, ω = (α/s)·u with α the
+ * control authority (`controlAuthority`); with a PID controller C(s) the loop transfer function
+ * is L(s) = C(s)·α/s (Åström, Murray, "Feedback Systems", 2nd ed., section 11.1). Scaling every
+ * term of C (P, I, D and the feedforward FF) by k = α_ref / α keeps L(s) and therefore the
+ * crossover, phase margin and the response to a rate demand those of the reference, which flew
+ * with `DEFAULT_RATE_GAINS`. Rounded to 4 significant digits.
+ */
+export function rateGains(
+  model: SimModel,
+  motor: MotorModel = motorModel(model),
+  gravityMps2 = STANDARD_GRAVITY_MPS2,
+): PerAxis<RateGains> {
+  const authority = controlAuthority(model, motor, gravityMps2);
+  const scaled = (axis: keyof PerAxis<RateGains>): RateGains => {
+    const k = REFERENCE_AIRFRAME.authority[axis] / authority[axis];
+    const g = DEFAULT_RATE_GAINS[axis];
+    return {
+      p: significant4(g.p * k),
+      i: significant4(g.i * k),
+      d: significant4(g.d * k),
+      ff: significant4(g.ff * k),
+    };
+  };
+  return { roll: scaled("roll"), pitch: scaled("pitch"), yaw: scaled("yaw") };
 }
 
 /**
@@ -168,6 +386,15 @@ export function hoverThrottle(model: SimModel): number {
  * say which.
  */
 function tailsitterParams(model: SimModel): [string, number][] {
+  const motor = motorModel(model);
+  const hover = hoverThrottle(model, motor);
+  const [hoverMin, hoverMax] = THST_HOVER_RANGE;
+  if (hover < hoverMin || hover > hoverMax) {
+    throw new RangeError(
+      `Q_M_THST_HOVER would be ${hover}, outside the ${hoverMin}..${hoverMax} ArduPilot accepts: the thrust does not suit this weight`,
+    );
+  }
+  const gains = rateGains(model, motor);
   return [
     // Frame. QuadPlane with a quad X (AP_Motors frame class 1, type 1).
     ["Q_ENABLE", 1],
@@ -192,13 +419,26 @@ function tailsitterParams(model: SimModel): [string, number][] {
     ["Q_M_PWM_TYPE", 0],
     ["Q_M_PWM_MIN", PWM_MIN_US],
     ["Q_M_PWM_MAX", PWM_MAX_US],
-    // Motor model (the firmware's defaults, written out because hoverThrottle depends on them)
-    // and the hover throttle computed from the aircraft's weight and thrust curves.
-    ["Q_M_SPIN_ARM", MOTOR_MODEL.spinArm],
-    ["Q_M_SPIN_MIN", MOTOR_MODEL.spinMin],
-    ["Q_M_SPIN_MAX", MOTOR_MODEL.spinMax],
-    ["Q_M_THST_EXPO", MOTOR_MODEL.thrustExpo],
-    ["Q_M_THST_HOVER", hoverThrottle(model)],
+    // Motor model: SPIN_MIN (and SPIN_ARM below it) from the thrust curves (`motorModel`),
+    // SPIN_MAX and THST_EXPO the firmware's defaults, written out because the hover throttle and
+    // the rate gains depend on them. The hover throttle from the weight and the thrust curves.
+    ["Q_M_SPIN_ARM", motor.spinArm],
+    ["Q_M_SPIN_MIN", motor.spinMin],
+    ["Q_M_SPIN_MAX", motor.spinMax],
+    ["Q_M_THST_EXPO", motor.thrustExpo],
+    ["Q_M_THST_HOVER", hover],
+    // Rate controller gains scaled to the aircraft's control authority (`rateGains`). Copter
+    // frame: roll is the aircraft's yaw axis, yaw its roll axis (`bodyToCopterFrame`).
+    ...(["roll", "pitch", "yaw"] as const).flatMap((axis): [string, number][] => {
+      const name = { roll: "RLL", pitch: "PIT", yaw: "YAW" }[axis];
+      const g = gains[axis];
+      return [
+        [`Q_A_RAT_${name}_P`, g.p],
+        [`Q_A_RAT_${name}_I`, g.i],
+        [`Q_A_RAT_${name}_D`, g.d],
+        [`Q_A_RAT_${name}_FF`, g.ff],
+      ];
+    }),
     // No battery voltage compensation: the physics' thrust curves do not depend on the voltage.
     ["Q_M_BAT_VOLT_MAX", 0],
     ["Q_M_BAT_VOLT_MIN", 0],

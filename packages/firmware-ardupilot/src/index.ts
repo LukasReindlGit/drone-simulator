@@ -9,18 +9,27 @@ export {
   type LinkStats,
 } from "./ardupilot-link.js";
 export {
+  ARDUPILOT_MOTOR_DEFAULTS,
   actuatorToThrust,
   bodyToCopterFrame,
   COPTER_TAILSITTER,
   checkQuadXTailsitter,
+  controlAuthority,
+  DEFAULT_RATE_GAINS,
   type FirmwareProfile,
   hoverCommand,
   hoverThrottle,
   MODE_SWITCH,
-  MOTOR_MODEL,
+  type MotorModel,
+  motorModel,
+  type PerAxis,
   PLANE_MODE,
   QUAD_X_MOTORS,
+  type RateGains,
   RC_CHANNEL,
+  REFERENCE_AIRFRAME,
+  rateGains,
+  thrustToActuator,
 } from "./copter-tailsitter.js";
 export { FakeFirmware, type FakeFirmwareOptions, type FakeReply } from "./fake-firmware.js";
 export { encodeReply, MAX_RC_CHANNELS } from "./json-reply.js";

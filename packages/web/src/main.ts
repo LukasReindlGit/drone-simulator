@@ -1,0 +1,429 @@
+// The page (#10, #11, #22): connects to the host's WebSocket and shows the aircraft live on the
+// little map, with a chase camera, the HUD, the key bindings and the pilot input (gamepad or
+// keyboard). R asks the host to start over on the pad; C switches the camera.
+import {
+  type AircraftMessage,
+  encodeMessage,
+  type HostMessage,
+  PROTOCOL_VERSION,
+  parseMessage,
+  type SessionMessage,
+  type StateMessage,
+} from "@drone-sim/protocol";
+import { PerspectiveCamera, Scene, WebGLRenderer } from "three";
+import { AircraftView } from "./aircraft-view.js";
+import { type CameraView, cameraGoal, follow, nextView, VIEW_LABEL } from "./camera.js";
+import { nedToThree } from "./coords.js";
+import { heading, heightAboveGround } from "./flight-data.js";
+import { hudText } from "./hud.js";
+import { SnapshotBuffer } from "./interpolation.js";
+import {
+  MAPPING,
+  ownsKey,
+  PILOT_RATE_HZ,
+  PilotController,
+  PilotMessageFactory,
+} from "./pilot-input.js";
+import { type ColorName, css } from "./theme.js";
+import { setOutlineResolution } from "./toon.js";
+import { TouchUi } from "./touch-ui.js";
+import { ShadowBlob, World } from "./world.js";
+import "./style.css";
+
+/**
+ * The host's WebSocket close codes (packages/host/src/gateway.ts): someone else flies; this login
+ * connected again elsewhere; the login ran out or logged out.
+ */
+const CLOSE_BUSY = 4000;
+const CLOSE_REPLACED = 4001;
+const CLOSE_LOGGED_OUT = 4002;
+
+/** What the end-to-end tests read; also handy in the browser's console. */
+interface DebugInfo {
+  statesReceived: number;
+  framesRendered: number;
+  lastT: number | undefined;
+  lastPosNed: readonly number[] | undefined;
+  lastVelNed: readonly number[] | undefined;
+  /** Height of the aircraft's lowest point above the ground, m, as the HUD shows it. */
+  heightM: number | undefined;
+  aircraft: string | undefined;
+  session: SessionMessage | undefined;
+  pilotMessagesSent: number;
+  /** The throttle last sent (keyboard, gamepad or touch), 0..1. */
+  throttle: number | undefined;
+  camera: CameraView;
+  resetsSent: number;
+  /** WebSocket connections opened (a reset restarts the host: one more). */
+  connections: number;
+  /** Why the host turned the connection away (remote mode: someone else flies), if it did. */
+  linkMessage: string | undefined;
+}
+
+// The page's CSS takes its colours from the palette (index.html uses only these variables).
+const CSS_COLORS: readonly [string, ColorName][] = [
+  ["--panel-solid", "uiPanel"],
+  ["--text", "uiText"],
+  ["--muted", "uiMuted"],
+  ["--good", "uiGood"],
+  ["--warn", "uiWarn"],
+  ["--bad", "uiBad"],
+  ["--accent", "aircraftAccent"],
+  ["--sky", "skyZenith"],
+  ["--horizon", "skyHorizon"],
+];
+for (const [variable, name] of CSS_COLORS) {
+  document.documentElement.style.setProperty(variable, css(name));
+}
+
+declare global {
+  interface Window {
+    __droneSim?: DebugInfo;
+  }
+}
+
+const debug: DebugInfo = {
+  statesReceived: 0,
+  framesRendered: 0,
+  lastT: undefined,
+  lastPosNed: undefined,
+  lastVelNed: undefined,
+  heightM: undefined,
+  aircraft: undefined,
+  session: undefined,
+  pilotMessagesSent: 0,
+  throttle: undefined,
+  camera: "chase",
+  resetsSent: 0,
+  connections: 0,
+  linkMessage: undefined,
+};
+window.__droneSim = debug;
+
+const canvas = document.querySelector<HTMLCanvasElement>("#view");
+if (canvas === null) throw new Error("the page has no #view canvas");
+// preserveDrawingBuffer: the end-to-end test reads the pixels back.
+const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+const scene = new Scene();
+const world = new World(scene);
+const view = new AircraftView();
+scene.add(view.group);
+const shadow = new ShadowBlob();
+scene.add(shadow.mesh);
+// Near plane 0.1 m: close enough for the chase camera, far enough for a coarse depth buffer.
+const camera = new PerspectiveCamera(55, 1, 0.1, 1500);
+
+let buffer = new SnapshotBuffer();
+let session: SessionMessage | undefined;
+let connected = false;
+let resetting = false;
+
+const field = (id: string): HTMLElement => {
+  const el = document.getElementById(id);
+  if (el === null) throw new Error(`the page has no #${id}`);
+  return el;
+};
+const hud = {
+  connection: field("hud-connection"),
+  session: field("hud-session"),
+  mode: field("hud-mode"),
+  armed: field("hud-armed"),
+  rtf: field("hud-rtf"),
+  time: field("hud-time"),
+  altitude: field("hud-altitude"),
+  speed: field("hud-speed"),
+  climb: field("hud-climb"),
+  hint: field("hud-hint"),
+};
+const cameraLabel = field("camera-label");
+
+function updateHud(): void {
+  const text = hudText(connected, session, buffer.latest, debug.heightM);
+  if (resetting) text.hint = "Resetting: a fresh flight controller on the pad…";
+  if (debug.linkMessage !== undefined) text.hint = debug.linkMessage;
+  document.body.dataset.link = debug.linkMessage === undefined ? "ok" : "busy";
+  for (const key of Object.keys(hud) as (keyof typeof hud)[]) {
+    if (hud[key].textContent !== text[key]) hud[key].textContent = text[key];
+  }
+  document.body.dataset.session = session?.state ?? "unknown";
+  document.body.dataset.armed = String(session?.armed === true);
+  document.body.dataset.ready = String(session?.ready_to_arm === true);
+}
+
+function onMessage(m: HostMessage): void {
+  switch (m.type) {
+    case "state":
+      buffer.push(m as StateMessage, performance.now());
+      debug.statesReceived++;
+      debug.lastT = m.t;
+      debug.lastPosNed = m.pos_ned;
+      debug.lastVelNed = m.vel_ned;
+      break;
+    case "session":
+      session = m;
+      debug.session = m;
+      controller.setFirmwareArmed(m.armed === true);
+      break;
+    case "aircraft":
+      view.setAircraft(m as AircraftMessage);
+      debug.aircraft = m.name;
+      break;
+  }
+  updateHud();
+}
+
+// Pilot input: gamepad or keyboard, sent at about 50 Hz while connected. A timer, not the
+// animation frame: it keeps going when the page is hidden (browsers throttle it to about 1 Hz
+// there, and the host then treats the silence as a lost pilot link, as it should).
+const controller = new PilotController();
+const messages = new PilotMessageFactory();
+// Two on-screen sticks, on touch devices or when the pilot switches them on (#26).
+const touchUi = new TouchUi();
+let socket: WebSocket | undefined;
+const pilotUi = {
+  source: field("pilot-source"),
+  throttle: field("throttle-fill"),
+  throttleText: field("throttle-text"),
+  arm: field("pilot-arm"),
+  disarm: field("pilot-disarm"),
+  modes: field("pilot-modes"),
+  mapping: field("pilot-mapping"),
+};
+
+for (const row of MAPPING) {
+  const tr = document.createElement("tr");
+  const keys = document.createElement("td");
+  for (const [i, key] of row.keyboard.split(" / ").entries()) {
+    if (i > 0) keys.append(" ");
+    const kbd = document.createElement("kbd");
+    kbd.textContent = key;
+    keys.append(kbd);
+  }
+  const what = document.createElement("td");
+  what.textContent = row.control;
+  const pad = document.createElement("td");
+  pad.className = "pad";
+  pad.textContent = row.gamepad;
+  tr.append(keys, what, pad);
+  pilotUi.mapping.append(tr);
+}
+const touchButtons = {
+  arm: field("touch-arm"),
+  disarm: field("touch-disarm"),
+  modes: field("touch-modes"),
+};
+// The panel's buttons and the touch layout's act on the same switches.
+for (const [arm, disarm] of [
+  [pilotUi.arm, pilotUi.disarm],
+  [touchButtons.arm, touchButtons.disarm],
+] as const) {
+  arm.addEventListener("click", () => controller.setArmed(true));
+  disarm.addEventListener("click", () => controller.setArmed(false));
+}
+for (const group of [pilotUi.modes, touchButtons.modes]) {
+  for (const button of group.querySelectorAll<HTMLButtonElement>("button")) {
+    button.addEventListener("click", () => controller.setMode(Number(button.dataset.mode)));
+  }
+}
+field("touch-camera").addEventListener("click", () => switchCamera());
+field("touch-reset").addEventListener("click", () => reset());
+
+let cameraView: CameraView = "chase";
+function switchCamera(): void {
+  cameraView = nextView(cameraView);
+  debug.camera = cameraView;
+  cameraLabel.textContent = VIEW_LABEL[cameraView];
+  snapCamera = true;
+}
+cameraLabel.textContent = VIEW_LABEL[cameraView];
+
+/** Asks the host to start over: it restarts, so the page reconnects to a fresh flight. */
+function reset(): void {
+  if (socket?.readyState !== WebSocket.OPEN) return;
+  socket.send(encodeMessage({ v: PROTOCOL_VERSION, type: "reset" }));
+  debug.resetsSent++;
+  controller.resetSwitches();
+  touchUi.sticks.resetThrottle();
+  resetting = true;
+  updateHud();
+  // A host that does not restart (one without resets) must not leave the page silent for good.
+  const at = debug.connections;
+  setTimeout(() => {
+    if (debug.connections === at) resetting = false;
+  }, 15_000);
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (ownsKey(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === "KeyC") switchCamera();
+  else if (e.code === "KeyR") reset();
+  controller.keyDown(e.code);
+});
+window.addEventListener("keyup", (e) => controller.keyUp(e.code));
+window.addEventListener("blur", () => controller.releaseKeys());
+
+let lastPilotMs = performance.now();
+function sendPilot(): void {
+  const now = performance.now();
+  const dtS = Math.min(0.2, (now - lastPilotMs) / 1000);
+  lastPilotMs = now;
+  const touch = touchUi.on
+    ? { ...touchUi.sticks.value(), active: touchUi.sticks.active }
+    : undefined;
+  const input = controller.read(navigator.getGamepads(), dtS, touch);
+  if (input === undefined) {
+    // The gamepad went away: send nothing, so the host's failsafe takes over.
+    pilotUi.source.textContent = "gamepad lost: press a key to fly with the keyboard";
+    return;
+  }
+  debug.throttle = input.throttle;
+  pilotUi.source.textContent = controller.source;
+  pilotUi.throttle.style.height = `${Math.round(input.throttle * 100)}%`;
+  pilotUi.throttleText.textContent = `${Math.round(input.throttle * 100)}%`;
+  touchUi.render();
+  for (const [arm, disarm] of [
+    [pilotUi.arm, pilotUi.disarm],
+    [touchButtons.arm, touchButtons.disarm],
+  ] as const) {
+    arm.dataset.active = String(input.buttons.arm);
+    disarm.dataset.active = String(!input.buttons.arm);
+  }
+  for (const group of [pilotUi.modes, touchButtons.modes]) {
+    for (const button of group.querySelectorAll<HTMLButtonElement>("button")) {
+      button.dataset.active = String(Number(button.dataset.mode) === input.buttons.mode);
+    }
+  }
+  if (socket?.readyState === WebSocket.OPEN && !resetting) {
+    socket.send(messages.next(input));
+    debug.pilotMessagesSent++;
+  }
+}
+setInterval(sendPilot, 1000 / PILOT_RATE_HZ);
+
+function connect(): void {
+  // Relative: under a path prefix (/sim/) the socket is /sim/ws.
+  const url = new URL("ws", location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(url);
+  socket = ws;
+  ws.addEventListener("open", () => {
+    connected = true;
+    debug.linkMessage = undefined;
+    debug.connections++;
+    // A new connection may be a new host (after a reset): its flight starts over.
+    buffer = new SnapshotBuffer();
+    resetting = false;
+    snapCamera = true;
+    updateHud();
+  });
+  ws.addEventListener("message", (event) => {
+    if (typeof event.data !== "string") return;
+    try {
+      const m = parseMessage(event.data);
+      if (m.type !== "pilot" && m.type !== "reset") onMessage(m);
+    } catch (e) {
+      console.error("bad message from the host", e);
+    }
+  });
+  ws.addEventListener("close", (event) => {
+    connected = false;
+    if (event.code === CLOSE_BUSY) {
+      // Remote mode: one pilot at a time. Ask again now and then.
+      debug.linkMessage = event.reason || "Someone else is flying right now.";
+      updateHud();
+      setTimeout(connect, 5000);
+      return;
+    }
+    if (event.code === CLOSE_REPLACED) {
+      debug.linkMessage = "This login flies in another window now. Reload this page to fly here.";
+      updateHud();
+      return;
+    }
+    if (event.code === CLOSE_LOGGED_OUT) {
+      // The login ran out or logged out (in another tab, too): back to the login page.
+      location.assign("login");
+      return;
+    }
+    debug.linkMessage = undefined;
+    updateHud();
+    // The host may restart (a reset does that): try again.
+    setTimeout(connect, 500);
+  });
+}
+
+/** In remote mode (`auth` says so) the page offers a logout. */
+function showLogout(): void {
+  fetch("auth", { cache: "no-store" })
+    .then((r) => (r.ok ? (r.json() as Promise<{ remote?: boolean }>) : undefined))
+    .then(
+      (a) => {
+        if (a?.remote !== true) return;
+        field("logout").hidden = false;
+        field("touch-logout").hidden = false;
+      },
+      () => {},
+    );
+}
+
+function resize(): void {
+  const w = canvas?.clientWidth ?? 1;
+  const h = canvas?.clientHeight ?? 1;
+  const ratio = Math.min(window.devicePixelRatio, 2);
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(w, h, false);
+  setOutlineResolution(w * ratio, h * ratio, ratio);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+let cameraPosition: [number, number, number] = [0, 2, 8];
+let cameraTarget: [number, number, number] = [0, 0.5, 0];
+let lastHeading: [number, number] = [1, 0];
+/** Jump the camera to its goal on the next frame (new view, new flight) instead of gliding. */
+let snapCamera = true;
+let lastFrameMs = performance.now();
+let lastHudMs = 0;
+
+function frame(): void {
+  const now = performance.now();
+  const dtS = Math.min(0.1, (now - lastFrameMs) / 1000);
+  lastFrameMs = now;
+  const pose = buffer.pose(now);
+  if (pose !== undefined) {
+    view.setPose(pose, dtS);
+    const heightM = heightAboveGround(pose.posNed, pose.qNedFrd, view.pointsFromCg);
+    debug.heightM = heightM;
+    const at = nedToThree(pose.posNed);
+    shadow.update(at[0], at[2], heightM, view.radiusM);
+    lastHeading = heading(pose.qNedFrd) ?? lastHeading;
+    const goal = cameraGoal(cameraView, at, lastHeading, view.radiusM);
+    const k = snapCamera ? 0 : 1;
+    cameraPosition = follow(
+      cameraPosition,
+      goal.position,
+      dtS,
+      cameraView === "chase" ? 0.35 * k : 0,
+    );
+    cameraTarget = follow(cameraTarget, goal.target, dtS, 0.08 * k);
+    snapCamera = false;
+  }
+  camera.position.set(...cameraPosition);
+  camera.lookAt(...cameraTarget);
+  world.update(dtS);
+  renderer.render(scene, camera);
+  debug.framesRendered++;
+  if (now - lastHudMs > 100) {
+    lastHudMs = now;
+    updateHud();
+  }
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener("resize", resize);
+resize();
+updateHud();
+showLogout();
+connect();
+requestAnimationFrame(frame);

@@ -1,0 +1,15 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/aircraft" },
+    { "path": "packages/bake" },
+    { "path": "packages/catalog" },
+    { "path": "packages/design" },
+    { "path": "packages/firmware-ardupilot" },
+    { "path": "packages/host" },
+    { "path": "packages/physics" },
+    { "path": "packages/protocol" },
+    { "path": "packages/sensors" },
+    { "path": "packages/web" }
+  ]
+}

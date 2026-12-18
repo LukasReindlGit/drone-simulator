@@ -1,0 +1,11 @@
+{
+  "name": "@drone-sim/sensors",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./dist/index.js",
+  "dependencies": {
+    "@drone-sim/design": "workspace:*",
+    "@drone-sim/physics": "workspace:*"
+  }
+}

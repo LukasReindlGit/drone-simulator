@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "Backlog & priorities (#1)"
+    url: https://github.com/LukasReindlGit/drone-simulator/issues/1
+    about: The pinned backlog orders all work. Check it before opening a new issue.

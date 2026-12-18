@@ -1,0 +1,12 @@
+{
+  "name": "@drone-sim/aircraft",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./dist/index.js",
+  "dependencies": {
+    "@drone-sim/catalog": "workspace:*",
+    "yaml": "2.8.1",
+    "zod": "4.1.12"
+  }
+}

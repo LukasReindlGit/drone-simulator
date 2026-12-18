@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <link rel="icon" href="data:," />
+    <title>Drone simulator</title>
+    <!-- No inline style or script (the host's Content-Security-Policy, #28): the style is
+         src/style.css, imported by src/main.ts. All URLs are relative, so the page works under a
+         path prefix such as /sim/. -->
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud" class="panel">
+      <dl class="big">
+        <dt>Altitude</dt><dd id="hud-altitude"></dd>
+        <dt>Speed</dt><dd id="hud-speed"></dd>
+        <dt>Climb</dt><dd id="hud-climb"></dd>
+      </dl>
+      <div class="badges"><span class="badge" id="hud-armed"></span><span class="badge" id="hud-mode"></span></div>
+      <dl class="small">
+        <dt>Session</dt><dd id="hud-session"></dd>
+        <dt>Host</dt><dd id="hud-connection"></dd>
+        <dt>Sim time</dt><dd id="hud-time"></dd>
+        <dt>Real-time factor</dt><dd id="hud-rtf"></dd>
+      </dl>
+    </div>
+    <div id="hud-hint" class="panel"></div>
+    <div id="pilot" class="panel">
+      <h2>Keys · pilot: <span id="pilot-source">keyboard</span></h2>
+      <table><tbody id="pilot-mapping"></tbody></table>
+      <div class="row">
+        <button id="pilot-arm" type="button">Arm</button>
+        <button id="pilot-disarm" type="button">Disarm</button>
+      </div>
+      <div class="row" id="pilot-modes">
+        <button type="button" data-mode="0">QHOVER</button>
+        <button type="button" data-mode="1">QLOITER</button>
+        <button type="button" data-mode="2">QLAND</button>
+      </div>
+      <!-- Shown when the host asks for a login (remote mode, #28). -->
+      <form class="row" id="logout" method="post" action="logout" hidden>
+        <button id="logout-button" type="submit">Log out</button>
+      </form>
+    </div>
+    <div id="throttle" class="panel">
+      <div class="gauge"><div id="throttle-fill"></div></div>
+      <div><div class="label">Throttle<br />(line = hold height)</div><div id="throttle-text">0%</div></div>
+    </div>
+    <div id="camera" class="panel"><kbd>C</kbd> <span id="camera-label"></span></div>
+    <div id="touch" hidden>
+      <div id="touch-left" class="zone"><div class="stick"><div class="knob"></div><div class="label">THROTTLE · YAW</div></div></div>
+      <div id="touch-right" class="zone"><div class="stick"><div class="knob"></div><div class="label">PITCH · ROLL</div></div></div>
+      <div id="touch-top">
+        <button id="touch-camera" type="button">Cam</button>
+        <button id="touch-reset" type="button">Reset</button>
+        <button id="touch-logout" type="submit" form="logout" hidden>Log out</button>
+      </div>
+      <div id="touch-buttons">
+        <button id="touch-arm" type="button">Arm</button>
+        <button id="touch-disarm" type="button">Off</button>
+        <div id="touch-modes">
+          <button type="button" data-mode="0">Hover</button>
+          <button type="button" data-mode="1">Loiter</button>
+          <button type="button" data-mode="2">Land</button>
+        </div>
+      </div>
+      <div id="touch-rotate">Turn your phone sideways to fly</div>
+    </div>
+    <button id="touch-toggle" type="button">Touch controls</button>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

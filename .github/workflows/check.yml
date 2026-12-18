@@ -1,0 +1,54 @@
+name: Check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Same script as locally: install, lint, typecheck and tests in the pinned Node image.
+      - run: scripts/check.sh
+
+  web-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Builds the web app and opens it in a headless Chromium while the session flies (#10).
+      - run: scripts/web-e2e.sh
+
+  sitl-smoke:
+    runs-on: ubuntu-latest
+    # Compiles ArduPlane SITL from source with two jobs, then runs the JSON-backend smoke test.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Same script as locally: build the pinned SITL image, start SITL, smoke test, stop.
+      - run: scripts/sitl-smoke.sh
+      # Closed-loop hover of the X-wing tailsitter on the same image (built above, so cached):
+      # free-run, asserts altitude, attitude and no crash (#6).
+      - run: scripts/sitl-hover.sh
+      # The session on the same image: hover, then SITL is killed mid-flight; expects
+      # failed(sitl_exited), the physics frozen and a complete flight log (#9).
+      - run: scripts/sitl-session.sh
+      # A mocked gamepad flies the web app on the same image, then the pilot link is lost and the
+      # firmware's own failsafe lands the aircraft (#11).
+      - run: scripts/sitl-gamepad.sh
+      # The one command of #22 (scripts/fly.sh), flown with key events in a headless browser: arm,
+      # take off, fly more than 5 m, land, disarm, reset.
+      - run: scripts/fly-e2e.sh
+      # The same in remote mode (#28): login through the page (a wrong password first), a second
+      # browser turned away (one pilot), the flight and the reset with one login, logout.
+      - run: scripts/fly-e2e.sh --remote

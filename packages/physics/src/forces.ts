@@ -1,0 +1,134 @@
+// Force sources. Each one turns the body state and the actuator commands into a force (NED, on the
+// CG) and a moment (FRD, about the CG). The list is internal to `physics`
+// (docs/07-architecture.md section 3); aero joins it in #15.
+import type { ContactPoint, Rotor, Vec3 } from "@drone-sim/design";
+import { interpolate } from "./curve.js";
+import { add, cross, type Quat, rotate, rotateInverse, scale, sub, ZERO3 } from "./math.js";
+
+/**
+ * Standard acceleration of gravity, m/s². Defined value: 3rd CGPM (1901); the same constant as
+ * ArduPilot's GRAVITY_MSS.
+ */
+export const STANDARD_GRAVITY_MPS2 = 9.80665;
+
+/**
+ * What the world is like during a step. The ground is the flat plane NED down = 0 (the level of
+ * the spawn point's ground).
+ */
+export interface Environment {
+  gravityMps2: number;
+}
+
+export const STANDARD_ENVIRONMENT: Environment = { gravityMps2: STANDARD_GRAVITY_MPS2 };
+
+/** The kinematic state the force sources see. Position and velocity are those of the CG. */
+export interface BodyState {
+  positionNed: Vec3;
+  velocityNed: Vec3;
+  attitudeNedFrd: Quat;
+  angularRateFrd: Vec3;
+}
+
+export interface Wrench {
+  /** Force on the CG in N, NED. */
+  forceNed: Vec3;
+  /** Moment about the CG in N·m, FRD. */
+  momentFrd: Vec3;
+}
+
+export interface ForceSource {
+  /** Named in a `PhysicsInvalidError` when this source produces a non-finite value. */
+  readonly name: string;
+  /** `motorCommands` holds one command 0..1 per rotor of the model, in model order. */
+  wrench(state: BodyState, motorCommands: readonly number[], env: Environment): Wrench;
+}
+
+/**
+ * Gravity: F = m·g, straight down (NED +z), acting on the CG so it has no moment.
+ * Newton's law of gravitation in its uniform-field form. Named approximation: flat Earth with
+ * constant g, no variation with altitude or latitude (flights here span metres, not kilometres).
+ */
+export function gravity(massKg: number): ForceSource {
+  return {
+    name: "gravity",
+    wrench: (_state, _cmd, env) => ({
+      forceNed: [0, 0, massKg * env.gravityMps2],
+      momentFrd: ZERO3,
+    }),
+  };
+}
+
+/**
+ * One motor with its propeller.
+ * - Thrust T(c) and propeller torque Q(c) are read from the measured static curves.
+ * - The thrust acts along the thrust axis at the rotor position: F = T·a, M = r × F with r from
+ *   the CG (moment of a force about a point).
+ * - The airframe feels the reaction to the motor torque, which in steady state equals the drag
+ *   torque on the propeller (Newton's third law): M = -spin·Q·a.
+ * Named approximations: static (zero inflow) thrust and torque, valid for hover; instant motor
+ * response (no spin-up lag); no gyroscopic moment of the spinning propeller. The propeller model
+ * with inflow comes with prop wash in #15.
+ */
+export function rotorSource(rotor: Rotor, index: number, cgBody: Vec3): ForceSource {
+  const arm = sub(rotor.positionBody, cgBody);
+  const axis = rotor.thrustAxisBody;
+  return {
+    name: `rotor ${rotor.actuatorId}`,
+    wrench: (state, motorCommands) => {
+      const c = motorCommands[index] ?? 0;
+      const thrustN = interpolate(rotor.thrustCurveN, c);
+      const torqueNm = interpolate(rotor.torqueCurveNm, c);
+      const forceFrd = scale(axis, thrustN);
+      const reaction = scale(axis, -rotor.spin * torqueNm);
+      return {
+        forceNed: rotate(state.attitudeNedFrd, forceFrd),
+        momentFrd: add(cross(arm, forceFrd), reaction),
+      };
+    },
+  };
+}
+
+/**
+ * Below this tangential speed friction is ramped down linearly to zero instead of switching
+ * direction, so a body at rest does not chatter. Named approximation (regularized Coulomb
+ * friction, the approach of penalty-based simulators such as Drake's "stiction tolerance"): a
+ * body on a slope or pushed sideways creeps at up to this speed instead of sticking. The value
+ * keeps friction stable for steps up to 1/400 s with friction coefficients up to 1.
+ */
+export const STICTION_TOLERANCE_MPS = 0.01;
+
+/**
+ * Ground contact at one point, against the plane NED down = 0.
+ * - Normal force: linear spring-damper (Kelvin-Voigt) on the penetration depth d and its rate,
+ *   N = k·d + c·ḋ, clamped at zero so the ground never pulls. Source: Gilardi and Sharf,
+ *   "Literature survey of contact dynamics modelling", Mechanism and Machine Theory 37 (2002)
+ *   1213-1239, section on the Kelvin-Voigt model, which also names the tension it would otherwise
+ *   produce on separation.
+ * - Friction: Coulomb, |F_t| = μ·N against the tangential velocity of the point, regularized
+ *   below `STICTION_TOLERANCE_MPS`.
+ * The point's velocity is v_cg + R·(ω × r) (rigid-body velocity field).
+ */
+export function contactSource(contact: ContactPoint, index: number, cgBody: Vec3): ForceSource {
+  const arm = sub(contact.positionBody, cgBody);
+  const k = contact.stiffnessNPerM;
+  const c = contact.dampingNsPerM;
+  const mu = contact.frictionCoefficient;
+  return {
+    name: `contact ${index} (${contact.kind})`,
+    wrench: (state) => {
+      const q = state.attitudeNedFrd;
+      const armNed = rotate(q, arm);
+      const depth = state.positionNed[2] + armNed[2];
+      if (depth <= 0) return { forceNed: ZERO3, momentFrd: ZERO3 };
+      const pointVelocity = add(state.velocityNed, rotate(q, cross(state.angularRateFrd, arm)));
+      const normalN = k * depth + c * pointVelocity[2];
+      if (normalN <= 0) return { forceNed: ZERO3, momentFrd: ZERO3 };
+      const vx = pointVelocity[0];
+      const vy = pointVelocity[1];
+      const speed = Math.sqrt(vx * vx + vy * vy);
+      const frictionPerSpeed = (mu * normalN) / Math.max(speed, STICTION_TOLERANCE_MPS);
+      const forceNed: Vec3 = [-frictionPerSpeed * vx, -frictionPerSpeed * vy, -normalN];
+      return { forceNed, momentFrd: cross(arm, rotateInverse(q, forceNed)) };
+    },
+  };
+}

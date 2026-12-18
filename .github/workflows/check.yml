@@ -27,6 +27,17 @@ jobs:
       # Builds the web app and opens it in a headless Chromium while the session flies (#10).
       - run: scripts/web-e2e.sh
 
+  aero-bake:
+    runs-on: ubuntu-latest
+    # Builds docker/aero (XFOIL and AVL compiled from pinned, hash-checked sources), then bakes the
+    # example aircraft with the real solvers and checks the tables (#14).
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: scripts/aero-bake.sh
+
   sitl-smoke:
     runs-on: ubuntu-latest
     # Compiles ArduPlane SITL from source with two jobs, then runs the JSON-backend smoke test.

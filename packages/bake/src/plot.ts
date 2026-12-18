@@ -16,7 +16,7 @@ const num = (x: number) => (Math.abs(x) < 1e-9 ? "0" : Number(x.toPrecision(3)).
 
 /** Six charts (CL, CD, CY / Cl, Cm, Cn) over α, one line per series. */
 export function coefficientPlot(t: AeroTables, title: string, series: readonly Series[]): string {
-  const w = 1200;
+  const w = 1240;
   const h = 760;
   const cols = 3;
   const cw = 360;
